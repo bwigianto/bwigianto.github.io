@@ -21,3 +21,11 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# Local agent scratch / issue tracking
+/.scratch/
+
+# Decider app build & dependencies
+apps/decider/node_modules/
+apps/decider/dist/
+apps/decider/tsconfig.tsbuildinfo
