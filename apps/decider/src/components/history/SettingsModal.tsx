@@ -192,7 +192,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
               <label className="space-y-1">
                 <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Snap Cap (mins)
+                  Pulse check (mins)
                 </span>
                 <input
                   type="number"

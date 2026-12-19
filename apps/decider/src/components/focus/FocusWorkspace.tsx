@@ -221,7 +221,7 @@ export function FocusWorkspace() {
                 type="text"
                 value={spinOffTitle}
                 onChange={(e) => setSpinOffTitle(e.target.value)}
-                placeholder="What blocking decision needs a 3-minute Snap Cap?"
+                placeholder="What blocking decision needs a 3-minute Pulse check?"
                 className="min-w-[200px] flex-1 rounded-xl border border-amber-500/30 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none dark:bg-slate-950 dark:text-slate-100"
               />
               <button

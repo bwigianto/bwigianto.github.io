@@ -274,7 +274,7 @@ export function PomodoroTimerCard({
         {(
           [
             ['focus', `Focus (${timerSettings.focusMinutes}m)`],
-            ['snap', `Snap Cap (${snapOverrideMinutes ?? timerSettings.snapMinutes}m)`],
+            ['snap', `Pulse check (${snapOverrideMinutes ?? timerSettings.snapMinutes}m)`],
             ['short-break', `Short Break (${timerSettings.shortBreakMinutes}m)`],
             ['long-break', `Long Break (${timerSettings.longBreakMinutes}m)`],
           ] as const

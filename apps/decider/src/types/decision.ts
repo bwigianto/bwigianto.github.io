@@ -359,7 +359,7 @@ export const TIMER_MODE_META: Record<
     ringClass: 'border-emerald-500/30 bg-emerald-500/[0.04]',
   },
   snap: {
-    label: 'Snap Cap',
+    label: 'Pulse check',
     shortLabel: 'Snap',
     accent: 'text-amber-600 dark:text-amber-400',
     ringClass: 'border-amber-500/30 bg-amber-500/[0.04]',

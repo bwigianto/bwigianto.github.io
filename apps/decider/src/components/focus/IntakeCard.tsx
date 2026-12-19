@@ -610,7 +610,7 @@ export function IntakeCard() {
         <div className="text-xs text-slate-500 dark:text-slate-400">
           Recommended mode:{' '}
           <span className="font-semibold text-slate-800 dark:text-slate-200">
-            {guardrails.recommendedTimerMode === 'snap' ? 'Snap Cap' : 'Focus Block'}
+            {guardrails.recommendedTimerMode === 'snap' ? 'Pulse check' : 'Focus Block'}
           </span>
         </div>
 
