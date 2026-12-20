@@ -175,7 +175,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
               Pomodoro &amp; Timer Settings
             </h3>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1">
                 <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Focus (mins)
@@ -186,21 +186,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   max={90}
                   value={draft.focusMinutes}
                   onChange={(e) => updateNumberField('focusMinutes', e.target.value, 5, 90)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-                />
-              </label>
-
-              <label className="space-y-1">
-                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Pulse check (mins)
-                </span>
-                <input
-                  type="number"
-                  min={1}
-                  max={15}
-                  value={draft.snapMinutes}
-                  onChange={(e) => updateNumberField('snapMinutes', e.target.value, 1, 15)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
                 />
               </label>
 
@@ -214,7 +200,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   max={30}
                   value={draft.shortBreakMinutes}
                   onChange={(e) => updateNumberField('shortBreakMinutes', e.target.value, 1, 30)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
                 />
               </label>
 
@@ -228,7 +214,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   max={60}
                   value={draft.longBreakMinutes}
                   onChange={(e) => updateNumberField('longBreakMinutes', e.target.value, 5, 60)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
                 />
               </label>
 
@@ -242,7 +228,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
                   max={8}
                   value={draft.longBreakInterval}
                   onChange={(e) => updateNumberField('longBreakInterval', e.target.value, 2, 8)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
                 />
               </label>
             </div>

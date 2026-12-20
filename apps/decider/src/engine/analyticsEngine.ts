@@ -319,7 +319,7 @@ export function discoverBlindSpotInsights(
         finding: `${pct}% of your dragging Pomodoro blocks were caused by an unmade blocking decision or polishing past "Good Enough".`,
         evidenceStat: `${hiddenOrPerf}/${dragLogs.length} drag blocks`,
         recommendation:
-          'Use "Spin Off 3m Snap Decision" at the very first Short Break when a task stalls.',
+          'Use "Spin Off 5m Decision" during your Pulse Check when a task stalls.',
         severity: 'alert',
       });
     }

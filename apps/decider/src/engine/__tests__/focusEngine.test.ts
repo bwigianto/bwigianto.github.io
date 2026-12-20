@@ -3,11 +3,13 @@ import {
   computeCheckInDueDate,
   evaluateIntakeGuardrails,
   generateHoldingReplies,
+  generatePulseCheckNudge,
   getTimeOfDayBucket,
 } from '../focusEngine';
+import type { QueueItem } from '../../types/decision';
 
 describe('focusEngine', () => {
-  it('recommends Snap Cap for low-stakes parity decisions and warns if over-budgeted', () => {
+  it('recommends a 5m cap for low-stakes parity decisions and warns if over-budgeted', () => {
     const res = evaluateIntakeGuardrails({
       kind: 'decision',
       stakeTier: 'low',
@@ -18,7 +20,6 @@ describe('focusEngine', () => {
       deadlineReality: 'felt-self-imposed',
       optionCount: 2,
     });
-    expect(res.recommendedTimerMode).toBe('snap');
     expect(res.suggestedMaxMinutes).toBeLessThanOrEqual(5);
     expect(res.warnings.length).toBeGreaterThanOrEqual(1);
   });
@@ -34,9 +35,55 @@ describe('focusEngine', () => {
       deadlineReality: 'felt-self-imposed',
       optionCount: 1,
     });
-    expect(res.recommendedTimerMode).toBe('focus');
     expect(res.warnings.some((w) => w.includes('Option C'))).toBe(true);
     expect(res.warnings.some((w) => w.includes('Park on Purpose'))).toBe(true);
+  });
+
+  it('generates wry coaching nudges for Pulse Check states', () => {
+    const item: QueueItem = {
+      id: 'task-1',
+      kind: 'task',
+      title: 'Polish README badges',
+      createdAt: '2026-12-20T10:00:00.000Z',
+      updatedAt: '2026-12-20T10:00:00.000Z',
+      timeOfDayBucket: 'morning',
+      status: 'queued',
+      initialEstimatedMinutes: 25,
+      estimatedMinutes: 25,
+      estimatedPomos: 1,
+      estimateConfidence: 'medium',
+      actualMinutes: 50,
+      completedPomos: 2,
+      overtimeCount: 1,
+      stakeTier: 'low',
+      reversibility: 'two-way',
+      options: [],
+      category: 'work',
+      socialContext: 'solo-private',
+      bandwidth: 'normal',
+      internalState: 'calm',
+      deadlineReality: 'real-today',
+      dragCauses: [],
+      closureReps: 0,
+      reopenedCount: 0,
+    };
+
+    const perfNudge = generatePulseCheckNudge({
+      activeItem: item,
+      progressStatus: 'dragging',
+      dragCause: 'perfectionism',
+      consecutiveSkips: 0,
+    });
+    expect(perfNudge.tone).toBe('rose');
+    expect(perfNudge.headline).toContain('Perfectionism');
+
+    const skipNudge = generatePulseCheckNudge({
+      activeItem: item,
+      progressStatus: 'on-track',
+      consecutiveSkips: 2,
+    });
+    expect(skipNudge.tone).toBe('rose');
+    expect(skipNudge.headline).toContain('skipped 2');
   });
 
   it('generates 3 holding replies, classifies time-of-day, and computes check-in dates', () => {

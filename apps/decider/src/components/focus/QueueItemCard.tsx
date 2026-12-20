@@ -164,11 +164,7 @@ export function QueueItemCard({
                 }`}
               >
                 <Play className="h-3 w-3" />
-                {isSelected
-                  ? 'Active'
-                  : item.recommendedTimerMode === 'snap'
-                    ? 'Snap'
-                    : 'Focus'}
+                {isSelected ? 'Active' : 'Focus'}
               </button>
 
               {!isDecision && onSpinOffDecision && (

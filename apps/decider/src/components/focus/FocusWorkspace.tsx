@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  Activity,
   ArrowUpRight,
   Check,
   Clock,
@@ -7,17 +8,16 @@ import {
   GitBranchPlus,
   Inbox,
   PauseCircle,
-  SlidersHorizontal,
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import { generateHoldingReplies } from '../../engine/focusEngine';
 import type { QueueItem, TimerMode } from '../../types/decision';
-import { BreakCalibrationCard } from './BreakCalibrationCard';
 import { CoinFlipModal } from './CoinFlipModal';
 import { CompletionPulseModal } from './CompletionPulseModal';
 import { IntakeCard } from './IntakeCard';
 import { MorningDueStrip } from './MorningDueStrip';
 import { PomodoroTimerCard } from './PomodoroTimerCard';
+import { PulseCheckModal } from './PulseCheckModal';
 import { QueueItemCard } from './QueueItemCard';
 
 function formatHoursMinutes(totalMinutes: number): string {
@@ -46,10 +46,13 @@ export function FocusWorkspace() {
   } = useDecisions();
 
   const [timerMode, setTimerMode] = useState<TimerMode>('focus');
-  const [showBreakCalibration, setShowBreakCalibration] = useState(false);
-  const [calibrationBreakKind, setCalibrationBreakKind] = useState<'short-break' | 'long-break'>(
+  const [focusOverrideMinutes, setFocusOverrideMinutes] = useState<number | null>(null);
+  const [pulseCheckOpen, setPulseCheckOpen] = useState(false);
+  const [pulseCheckPending, setPulseCheckPending] = useState(false);
+  const [pulseCheckBreakKind, setPulseCheckBreakKind] = useState<'short-break' | 'long-break'>(
     'short-break',
   );
+  const [consecutiveSkips, setConsecutiveSkips] = useState(0);
 
   // Coin Flip Modal state
   const [coinFlipState, setCoinFlipState] = useState<{
@@ -95,12 +98,18 @@ export function FocusWorkspace() {
 
   const handleSelectItem = (item: QueueItem) => {
     setSelectedItemId(item.id);
-    setTimerMode(item.recommendedTimerMode === 'snap' ? 'snap' : 'focus');
+    setTimerMode('focus');
+    if (item.kind === 'decision' && item.estimatedMinutes <= 10) {
+      setFocusOverrideMinutes(5);
+    } else {
+      setFocusOverrideMinutes(null);
+    }
   };
 
-  const handleBreakTriggered = (breakKind: 'short-break' | 'long-break') => {
-    setCalibrationBreakKind(breakKind);
-    setShowBreakCalibration(true);
+  const handlePulseCheckRequired = (breakKind: 'short-break' | 'long-break') => {
+    setPulseCheckBreakKind(breakKind);
+    setPulseCheckPending(true);
+    setPulseCheckOpen(true);
   };
 
   const handleParkQueueItem = async (item: QueueItem) => {
@@ -134,7 +143,8 @@ export function FocusWorkspace() {
       'Option A',
       'Option B',
     ]);
-    setTimerMode('snap');
+    setTimerMode('focus');
+    setFocusOverrideMinutes(5);
     setSpinOffTarget(null);
     setSpinOffTitle('');
   };
@@ -148,37 +158,32 @@ export function FocusWorkspace() {
       <PomodoroTimerCard
         activeItem={activeItem}
         mode={timerMode}
+        focusOverrideMinutes={focusOverrideMinutes}
+        pulseCheckPending={pulseCheckPending}
+        onFocusOverrideChange={setFocusOverrideMinutes}
         onModeChange={setTimerMode}
-        onBreakTriggered={handleBreakTriggered}
+        onPulseCheckRequired={handlePulseCheckRequired}
         onOpenCoinFlip={(optionA, optionB) =>
           setCoinFlipState({ isOpen: true, optionA, optionB })
         }
       />
 
-      {/* 3. Break Calibration Card (auto-shown on break or toggled manually) */}
-      {showBreakCalibration ? (
-        <BreakCalibrationCard
-          breakKind={calibrationBreakKind}
-          activeItem={activeItem}
-          onDismiss={() => setShowBreakCalibration(false)}
-        />
-      ) : (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              setCalibrationBreakKind(
-                timerMode === 'long-break' ? 'long-break' : 'short-break',
-              );
-              setShowBreakCalibration(true);
-            }}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            Open Break Calibration Pulse
-          </button>
-        </div>
-      )}
+      {/* 3. Manual Pulse Check Trigger */}
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => {
+            setPulseCheckBreakKind(
+              timerMode === 'long-break' ? 'long-break' : 'short-break',
+            );
+            setPulseCheckOpen(true);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+        >
+          <Activity className="h-3.5 w-3.5 text-amber-500" />
+          Run Pulse Check
+        </button>
+      </div>
 
       {/* 4. Today's Queue */}
       <section aria-label="Today's Queue" className="space-y-3">
@@ -214,15 +219,15 @@ export function FocusWorkspace() {
           <div className="rounded-2xl border border-amber-500/40 bg-amber-500/10 p-3.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-800 dark:text-amber-200">
               <GitBranchPlus className="h-3.5 w-3.5" />
-              Spin Off 3m Snap Decision from &ldquo;{spinOffTarget.title}&rdquo;
+              Spin Off 5m Blocking Decision from &ldquo;{spinOffTarget.title}&rdquo;
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               <input
                 type="text"
                 value={spinOffTitle}
                 onChange={(e) => setSpinOffTitle(e.target.value)}
-                placeholder="What blocking decision needs a 3-minute Pulse check?"
-                className="min-w-[200px] flex-1 rounded-xl border border-amber-500/30 bg-white px-3 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none dark:bg-slate-950 dark:text-slate-100"
+                placeholder="What blocking decision needs a quick 5-minute Focus block?"
+                className="min-w-[200px] flex-1 rounded-xl border border-amber-500/30 bg-white px-3 py-1.5 text-xs text-black placeholder:text-slate-400 focus:outline-none dark:bg-slate-950 dark:text-slate-100"
               />
               <button
                 type="button"
@@ -230,7 +235,7 @@ export function FocusWorkspace() {
                 onClick={() => void handleConfirmSpinOff()}
                 className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-400 disabled:opacity-40"
               >
-                Create &amp; Snap
+                Create &amp; Set 5m
               </button>
               <button
                 type="button"
@@ -350,6 +355,26 @@ export function FocusWorkspace() {
       </section>
 
       {/* 7. Modals */}
+      <PulseCheckModal
+        isOpen={pulseCheckOpen}
+        breakKind={pulseCheckBreakKind}
+        activeItem={activeItem}
+        consecutiveSkips={consecutiveSkips}
+        onResolved={() => {
+          setPulseCheckOpen(false);
+          setPulseCheckPending(false);
+          setConsecutiveSkips(0);
+        }}
+        onSkipped={() => {
+          setPulseCheckOpen(false);
+          setPulseCheckPending(false);
+          setConsecutiveSkips((prev) => prev + 1);
+        }}
+        onAdjustFocusMinutes={(mins) => {
+          setTimerMode('focus');
+          setFocusOverrideMinutes(mins);
+        }}
+      />
       <CompletionPulseModal />
       <CoinFlipModal
         isOpen={coinFlipState.isOpen}

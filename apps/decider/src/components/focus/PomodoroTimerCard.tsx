@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Coins,
@@ -9,7 +9,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
-import { playTimerChime } from '../../engine/focusEngine';
+import { playTimerChime, sendBrowserNotification } from '../../engine/focusEngine';
 import {
   TIMER_MODE_META,
   type QueueItem,
@@ -19,13 +19,15 @@ import {
 interface PomodoroTimerCardProps {
   activeItem: QueueItem | null;
   mode: TimerMode;
+  focusOverrideMinutes: number | null;
+  pulseCheckPending: boolean;
+  onFocusOverrideChange: (mins: number | null) => void;
   onModeChange: (mode: TimerMode) => void;
-  onBreakTriggered: (breakKind: 'short-break' | 'long-break') => void;
+  onPulseCheckRequired: (breakKind: 'short-break' | 'long-break') => void;
   onOpenCoinFlip: (optionA: string, optionB: string) => void;
 }
 
 const DEFAULT_DOC_TITLE = 'Decider — Right-Size Every Decision';
-const SNAP_QUICK_PRESETS = [2, 5, 10] as const;
 
 function formatClock(totalSeconds: number): string {
   const clamped = Math.max(0, Math.ceil(totalSeconds));
@@ -37,32 +39,39 @@ function formatClock(totalSeconds: number): string {
 export function PomodoroTimerCard({
   activeItem,
   mode,
+  focusOverrideMinutes,
+  pulseCheckPending,
+  onFocusOverrideChange,
   onModeChange,
-  onBreakTriggered,
+  onPulseCheckRequired,
   onOpenCoinFlip,
 }: PomodoroTimerCardProps) {
   const { timerSettings, recordTimerWork, setCompletionTargetId } = useDecisions();
 
-  const [snapOverrideMinutes, setSnapOverrideMinutes] = useState<number | null>(null);
   const [sessionFocusCount, setSessionFocusCount] = useState(0);
   const [isOvertimeBlock, setIsOvertimeBlock] = useState(false);
   const [canTriggerOvertime, setCanTriggerOvertime] = useState(false);
 
+  const focusQuickPresets = useMemo(() => {
+    const set = new Set<number>([5, 15, timerSettings.focusMinutes]);
+    return Array.from(set).sort((a, b) => a - b);
+  }, [timerSettings.focusMinutes]);
+
+  const effectiveFocusMinutes = focusOverrideMinutes ?? timerSettings.focusMinutes;
+
   const getModeDurationSeconds = useCallback(
-    (targetMode: TimerMode, customSnapMins?: number | null) => {
-      if (targetMode === 'focus') return timerSettings.focusMinutes * 60;
-      if (targetMode === 'snap') {
-        return (customSnapMins ?? snapOverrideMinutes ?? timerSettings.snapMinutes) * 60;
+    (targetMode: TimerMode, customFocusMins?: number | null) => {
+      if (targetMode === 'focus') {
+        return (customFocusMins ?? focusOverrideMinutes ?? timerSettings.focusMinutes) * 60;
       }
       if (targetMode === 'short-break') return timerSettings.shortBreakMinutes * 60;
       return timerSettings.longBreakMinutes * 60;
     },
     [
-      snapOverrideMinutes,
+      focusOverrideMinutes,
       timerSettings.focusMinutes,
       timerSettings.longBreakMinutes,
       timerSettings.shortBreakMinutes,
-      timerSettings.snapMinutes,
     ],
   );
 
@@ -76,22 +85,26 @@ export function PomodoroTimerCard({
 
   const targetEndMsRef = useRef<number | null>(null);
   const prevModeRef = useRef<TimerMode>(mode);
+  const prevFocusOverrideRef = useRef<number | null>(focusOverrideMinutes);
 
-  // Sync duration when mode changes externally (e.g. selecting an item)
+  // Sync duration when mode or focus duration override changes externally
   useEffect(() => {
-    if (prevModeRef.current !== mode) {
+    const modeChanged = prevModeRef.current !== mode;
+    const overrideChanged = prevFocusOverrideRef.current !== focusOverrideMinutes;
+    if (modeChanged || (mode === 'focus' && overrideChanged && !isRunning)) {
       prevModeRef.current = mode;
+      prevFocusOverrideRef.current = focusOverrideMinutes;
       const nextDuration = getModeDurationSeconds(mode);
       setTotalDurationSeconds(nextDuration);
       setRemainingSeconds(nextDuration);
       setIsRunning(false);
       targetEndMsRef.current = null;
-      if (mode === 'focus' || mode === 'snap') {
+      if (mode === 'focus') {
         setCanTriggerOvertime(false);
         setIsOvertimeBlock(false);
       }
     }
-  }, [mode, getModeDurationSeconds]);
+  }, [mode, focusOverrideMinutes, isRunning, getModeDurationSeconds]);
 
   const finishWorkBlockAndStartBreak = useCallback(
     (useFullBlockDuration: boolean) => {
@@ -122,6 +135,18 @@ export function PomodoroTimerCard({
           ? 'long-break'
           : 'short-break';
 
+      const breakMinutes =
+        breakKind === 'long-break'
+          ? timerSettings.longBreakMinutes
+          : timerSettings.shortBreakMinutes;
+
+      if (timerSettings.notificationsEnabled) {
+        sendBrowserNotification(
+          'Focus block complete',
+          `${breakKind === 'long-break' ? 'Long' : 'Short'} break (${breakMinutes}m) started. Step away — Pulse Check will wait until you return.`,
+        );
+      }
+
       const breakDuration = getModeDurationSeconds(breakKind);
       prevModeRef.current = breakKind;
       onModeChange(breakKind);
@@ -129,22 +154,59 @@ export function PomodoroTimerCard({
       setRemainingSeconds(breakDuration);
       targetEndMsRef.current = Date.now() + breakDuration * 1000;
       setIsRunning(true);
-      onBreakTriggered(breakKind);
     },
     [
       activeItem,
       getModeDurationSeconds,
       isOvertimeBlock,
       mode,
-      onBreakTriggered,
       onModeChange,
       recordTimerWork,
       remainingSeconds,
       sessionFocusCount,
       timerSettings.focusMinutes,
       timerSettings.longBreakInterval,
+      timerSettings.longBreakMinutes,
+      timerSettings.notificationsEnabled,
+      timerSettings.shortBreakMinutes,
       timerSettings.soundEnabled,
       totalDurationSeconds,
+    ],
+  );
+
+  const finishBreakAndTriggerPulseCheck = useCallback(
+    (completedBreakKind: 'short-break' | 'long-break') => {
+      if (timerSettings.soundEnabled) {
+        playTimerChime();
+      }
+      if (timerSettings.notificationsEnabled) {
+        sendBrowserNotification(
+          'Break complete — Pulse Check',
+          activeItem
+            ? `Time to calibrate "${activeItem.title}" before your next Focus block.`
+            : 'Take 15 seconds for a Pulse Check before your next Focus block.',
+        );
+      }
+      setIsRunning(false);
+      targetEndMsRef.current = null;
+      setCanTriggerOvertime(false);
+
+      // Prepare next Focus timer (paused until Pulse Check is resolved)
+      const nextDuration = getModeDurationSeconds('focus');
+      prevModeRef.current = 'focus';
+      onModeChange('focus');
+      setTotalDurationSeconds(nextDuration);
+      setRemainingSeconds(nextDuration);
+
+      onPulseCheckRequired(completedBreakKind);
+    },
+    [
+      activeItem,
+      getModeDurationSeconds,
+      onModeChange,
+      onPulseCheckRequired,
+      timerSettings.notificationsEnabled,
+      timerSettings.soundEnabled,
     ],
   );
 
@@ -161,11 +223,10 @@ export function PomodoroTimerCard({
       if (diffMs <= 0) {
         targetEndMsRef.current = null;
         setRemainingSeconds(0);
-        if (mode === 'focus' || mode === 'snap') {
+        if (mode === 'focus') {
           finishWorkBlockAndStartBreak(true);
         } else {
-          if (timerSettings.soundEnabled) playTimerChime();
-          setIsRunning(false);
+          finishBreakAndTriggerPulseCheck(mode);
         }
       } else {
         setRemainingSeconds(Math.ceil(diffMs / 1000));
@@ -175,11 +236,11 @@ export function PomodoroTimerCard({
     const intervalId = window.setInterval(tick, 250);
     return () => window.clearInterval(intervalId);
   }, [
+    finishBreakAndTriggerPulseCheck,
     finishWorkBlockAndStartBreak,
     isRunning,
     mode,
     remainingSeconds,
-    timerSettings.soundEnabled,
   ]);
 
   // Live document.title while running; restore on pause/unmount
@@ -204,14 +265,16 @@ export function PomodoroTimerCard({
     setRemainingSeconds(nextDuration);
     setIsRunning(false);
     setIsOvertimeBlock(false);
-    if (nextMode === 'focus' || nextMode === 'snap') {
+    if (nextMode === 'focus') {
       setCanTriggerOvertime(false);
     }
     targetEndMsRef.current = null;
   };
 
-  const handleSnapPreset = (mins: number) => {
-    setSnapOverrideMinutes(mins);
+  const handleFocusPreset = (mins: number) => {
+    const override = mins === timerSettings.focusMinutes ? null : mins;
+    prevFocusOverrideRef.current = override;
+    onFocusOverrideChange(override);
     const nextDuration = mins * 60;
     setTotalDurationSeconds(nextDuration);
     setRemainingSeconds(nextDuration);
@@ -221,6 +284,10 @@ export function PomodoroTimerCard({
   };
 
   const handleToggleStartPause = () => {
+    if (mode === 'focus' && pulseCheckPending) {
+      onPulseCheckRequired('short-break');
+      return;
+    }
     if (isRunning) {
       if (targetEndMsRef.current !== null) {
         const left = Math.max(0, Math.ceil((targetEndMsRef.current - Date.now()) / 1000));
@@ -245,7 +312,6 @@ export function PomodoroTimerCard({
   };
 
   const handleStartOvertime = () => {
-    // Switch back to a 5-minute overtime focus countdown and log wasOvertime: true when it finishes
     const overtimeSeconds = 5 * 60;
     prevModeRef.current = 'focus';
     onModeChange('focus');
@@ -258,7 +324,7 @@ export function PomodoroTimerCard({
   };
 
   const modeMeta = TIMER_MODE_META[mode];
-  const isWorkMode = mode === 'focus' || mode === 'snap';
+  const isWorkMode = mode === 'focus';
   const progressPct =
     totalDurationSeconds > 0
       ? Math.min(100, Math.max(0, ((totalDurationSeconds - remainingSeconds) / totalDurationSeconds) * 100))
@@ -269,12 +335,11 @@ export function PomodoroTimerCard({
       aria-label="Pomodoro Timer"
       className={`rounded-3xl border p-5 shadow-sm transition sm:p-6 ${modeMeta.ringClass}`}
     >
-      {/* 4 Tactile Mode Tabs */}
+      {/* 3 Clean Mode Tabs */}
       <div className="flex flex-wrap items-center justify-center gap-1.5">
         {(
           [
-            ['focus', `Focus (${timerSettings.focusMinutes}m)`],
-            ['snap', `Pulse check (${snapOverrideMinutes ?? timerSettings.snapMinutes}m)`],
+            ['focus', `Focus (${effectiveFocusMinutes}m)`],
             ['short-break', `Short Break (${timerSettings.shortBreakMinutes}m)`],
             ['long-break', `Long Break (${timerSettings.longBreakMinutes}m)`],
           ] as const
@@ -285,7 +350,7 @@ export function PomodoroTimerCard({
               key={m}
               type="button"
               onClick={() => handleTabSelect(m)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition ${
                 active
                   ? 'bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-950'
                   : 'text-slate-600 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
@@ -297,22 +362,22 @@ export function PomodoroTimerCard({
         })}
       </div>
 
-      {/* Quick 2m / 5m / 10m Snap Pills */}
-      {mode === 'snap' && (
+      {/* Quick Focus Duration Pills (5m / 15m / default) */}
+      {mode === 'focus' && (
         <div className="mt-3 flex items-center justify-center gap-1.5">
           <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            Quick Snap:
+            Length:
           </span>
-          {SNAP_QUICK_PRESETS.map((mins) => {
-            const active = (snapOverrideMinutes ?? timerSettings.snapMinutes) === mins;
+          {focusQuickPresets.map((mins) => {
+            const active = effectiveFocusMinutes === mins;
             return (
               <button
                 key={mins}
                 type="button"
-                onClick={() => handleSnapPreset(mins)}
+                onClick={() => handleFocusPreset(mins)}
                 className={`rounded-lg border px-2.5 py-0.5 text-xs font-semibold tabular-nums transition ${
                   active
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-800 dark:text-amber-200'
+                    ? 'border-emerald-500 bg-emerald-500/20 text-emerald-800 dark:text-emerald-200'
                     : 'border-slate-300/70 bg-white/60 text-slate-600 hover:bg-white dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-300'
                 }`}
               >
@@ -339,15 +404,18 @@ export function PomodoroTimerCard({
             className={`h-full rounded-full transition-all duration-300 ${
               mode === 'focus'
                 ? 'bg-emerald-500'
-                : mode === 'snap'
-                  ? 'bg-amber-500'
-                  : mode === 'short-break'
-                    ? 'bg-sky-500'
-                    : 'bg-indigo-500'
+                : mode === 'short-break'
+                  ? 'bg-sky-500'
+                  : 'bg-indigo-500'
             }`}
             style={{ width: `${progressPct}%` }}
           />
         </div>
+        {!isWorkMode && (
+          <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
+            Step away and recharge — your Pulse Check will pop up when the break ends.
+          </p>
+        )}
       </div>
 
       {/* Primary Controls */}
@@ -358,13 +426,11 @@ export function PomodoroTimerCard({
           className={`inline-flex min-w-[132px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold tracking-wide shadow-md transition ${
             isRunning
               ? 'bg-slate-900 text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-950 dark:hover:bg-white'
-              : mode === 'snap'
-                ? 'bg-amber-500 text-slate-950 hover:bg-amber-400'
-                : mode === 'short-break'
-                  ? 'bg-sky-600 text-white hover:bg-sky-500'
-                  : mode === 'long-break'
-                    ? 'bg-indigo-600 text-white hover:bg-indigo-500'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-500'
+              : mode === 'short-break'
+                ? 'bg-sky-600 text-white hover:bg-sky-500'
+                : mode === 'long-break'
+                  ? 'bg-indigo-600 text-white hover:bg-indigo-500'
+                  : 'bg-emerald-600 text-white hover:bg-emerald-500'
           }`}
         >
           {isRunning ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
@@ -381,14 +447,23 @@ export function PomodoroTimerCard({
           Reset
         </button>
 
-        {isWorkMode && (
+        {isWorkMode ? (
           <button
             type="button"
             onClick={() => finishWorkBlockAndStartBreak(false)}
             className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white/80 px-3.5 py-3 text-xs font-semibold text-slate-700 transition hover:border-sky-400 hover:text-sky-700 dark:border-slate-700 dark:bg-slate-900/70 dark:text-slate-200 dark:hover:border-sky-500 dark:hover:text-sky-300"
           >
             <FastForward className="h-4 w-4" />
-            Complete Block / Trigger Break
+            Finish Block → Break
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => finishBreakAndTriggerPulseCheck(mode)}
+            className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-400/60 bg-amber-500/15 px-3.5 py-3 text-xs font-semibold text-amber-800 transition hover:bg-amber-500/25 dark:border-amber-500/40 dark:text-amber-200"
+          >
+            <FastForward className="h-4 w-4" />
+            End Break → Pulse Check
           </button>
         )}
 
@@ -399,7 +474,7 @@ export function PomodoroTimerCard({
             className="inline-flex items-center gap-1.5 rounded-2xl border border-rose-500/40 bg-rose-500/15 px-3.5 py-3 text-xs font-semibold text-rose-700 transition hover:bg-rose-500/25 dark:text-rose-300"
           >
             <Flame className="h-4 w-4" />
-            +5m Overtime (Log Overrun)
+            +5m Overtime
           </button>
         )}
       </div>

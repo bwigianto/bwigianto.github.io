@@ -2,7 +2,7 @@ export type WorkspaceId = 'personal' | 'demo-dave' | 'demo-maya';
 export type ActiveTab = 'focus' | 'lab' | 'history';
 
 export type ItemKind = 'task' | 'decision';
-export type TimerMode = 'focus' | 'snap' | 'short-break' | 'long-break';
+export type TimerMode = 'focus' | 'short-break' | 'long-break';
 export type ItemStatus = 'queued' | 'parked' | 'completed' | 'reviewed';
 
 export type EstimateConfidence = 'high' | 'medium' | 'low';
@@ -86,7 +86,6 @@ export interface QueueItem {
   // Stakes & Decision Architecture
   stakeTier: StakeTier;
   reversibility: Reversibility;
-  recommendedTimerMode: 'focus' | 'snap';
 
   // Task-Specific vs Decision-Specific Scoping
   goodEnoughBar?: string;          // Task: 1-line minimum done bar
@@ -135,11 +134,11 @@ export interface BreakCalibrationLog {
   unplannedEvent: 'none' | 'pivoted' | 'parked-for-later';
   unplannedTitle?: string;
   bandwidthUpdate?: BandwidthState;
+  skipped?: boolean;
 }
 
 export interface TimerSettings {
   focusMinutes: number;
-  snapMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
   longBreakInterval: number;
@@ -358,12 +357,6 @@ export const TIMER_MODE_META: Record<
     accent: 'text-emerald-600 dark:text-emerald-400',
     ringClass: 'border-emerald-500/30 bg-emerald-500/[0.04]',
   },
-  snap: {
-    label: 'Pulse check',
-    shortLabel: 'Snap',
-    accent: 'text-amber-600 dark:text-amber-400',
-    ringClass: 'border-amber-500/30 bg-amber-500/[0.04]',
-  },
   'short-break': {
     label: 'Short Break',
     shortLabel: 'Short Break',
@@ -380,7 +373,6 @@ export const TIMER_MODE_META: Record<
 
 export const DEFAULT_TIMER_SETTINGS: TimerSettings = {
   focusMinutes: 25,
-  snapMinutes: 3,
   shortBreakMinutes: 5,
   longBreakMinutes: 15,
   longBreakInterval: 4,

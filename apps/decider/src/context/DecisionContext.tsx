@@ -245,8 +245,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         updatedAt: nowIso,
         timeOfDayBucket: getTimeOfDayBucket(nowIso),
         status: 'queued',
-        initialEstimatedMinutes: 3,
-        estimatedMinutes: 3,
+        initialEstimatedMinutes: 5,
+        estimatedMinutes: 5,
         estimatedPomos: 0.2,
         estimateConfidence: 'high',
         actualMinutes: 0,
@@ -254,7 +254,6 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         overtimeCount: 0,
         stakeTier: 'low',
         reversibility: 'two-way',
-        recommendedTimerMode: 'snap',
         options: optionsLabels
           .map((l) => l.trim())
           .filter(Boolean)
