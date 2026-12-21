@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { DEFAULT_LLM_CONFIG, type LlmConfig } from '../intelligence/llm';
 import {
   DEFAULT_TIMER_SETTINGS,
   type BreakCalibrationLog,
@@ -149,4 +150,30 @@ export async function clearPersonalWorkspace(): Promise<void> {
   await tx.objectStore('items').clear();
   await tx.objectStore('calibrations').clear();
   await tx.done;
+}
+
+export async function loadLlmConfig(): Promise<LlmConfig> {
+  const db = await getDb();
+  const saved = (await db.get('kv', 'llmConfig')) as Partial<LlmConfig> | undefined;
+  return {
+    provider: 'gemini',
+    modelId:
+      typeof saved?.modelId === 'string' && saved.modelId.trim()
+        ? saved.modelId.trim()
+        : DEFAULT_LLM_CONFIG.modelId,
+    apiKey: typeof saved?.apiKey === 'string' ? saved.apiKey : DEFAULT_LLM_CONFIG.apiKey,
+  };
+}
+
+export async function saveLlmConfig(config: LlmConfig): Promise<void> {
+  const db = await getDb();
+  await db.put(
+    'kv',
+    {
+      provider: 'gemini',
+      modelId: config.modelId.trim() || DEFAULT_LLM_CONFIG.modelId,
+      apiKey: config.apiKey.trim(),
+    },
+    'llmConfig',
+  );
 }
