@@ -5,8 +5,9 @@ import {
   discoverBlindSpotInsights,
 } from '../analyticsEngine';
 import { createDaveDemoDataset, createMayaDemoDataset } from '../../data/demoDatasets';
+import { STARTER_TAGS, normalizeTagSlug, type QueueItem } from '../../types/decision';
 
-describe('v3 unified analyticsEngine', () => {
+describe('v4 unified analyticsEngine', () => {
   it('computes unified effort multiplier, task finish quality, and decision telemetry for Dave', () => {
     const dave = createDaveDemoDataset();
     const summary = computeUnifiedAnalytics(dave.items, dave.calibrations);
@@ -42,5 +43,52 @@ describe('v3 unified analyticsEngine', () => {
     expect(lowConf).toBeDefined();
     expect(highConf).toBeDefined();
     expect(lowConf!.value).toBeGreaterThan(highConf!.value);
+  });
+
+  it('rolls up multi-tagged items into every assigned tag and untagged items into Untagged', () => {
+    const baseItem = createDaveDemoDataset().items.find((i) => i.status === 'completed')!;
+    const multiTagged: QueueItem = {
+      ...baseItem,
+      id: 'multi-1',
+      initialEstimatedMinutes: 20,
+      actualMinutes: 40,
+      tags: [
+        { tagId: 'tag-purchase', source: 'user' },
+        { tagId: 'tag-finance', source: 'ai', confidence: 0.88 },
+      ],
+      tagStatus: 'tagged',
+    };
+    const untagged: QueueItem = {
+      ...baseItem,
+      id: 'untagged-1',
+      initialEstimatedMinutes: 20,
+      actualMinutes: 20,
+      tags: [],
+      tagStatus: 'pending',
+    };
+
+    const rows = computeCrossTab(
+      [multiTagged, untagged],
+      'all',
+      'tag',
+      'effortMultiplier',
+      STARTER_TAGS,
+    );
+
+    const purchaseRow = rows.find((r) => r.key === 'tag-purchase');
+    const financeRow = rows.find((r) => r.key === 'tag-finance');
+    const untaggedRow = rows.find((r) => r.key === 'untagged');
+
+    expect(purchaseRow).toMatchObject({ label: 'purchase', sampleSize: 1, value: 2 });
+    expect(financeRow).toMatchObject({ label: 'finance', sampleSize: 1, value: 2 });
+    expect(untaggedRow).toMatchObject({ label: 'Untagged', sampleSize: 1, value: 1 });
+  });
+
+  it('normalizes tag slugs cleanly and caps to at most 2 hyphen-separated words', () => {
+    expect(normalizeTagSlug('  Career  ')).toBe('career');
+    expect(normalizeTagSlug('Tech & Build!')).toBe('tech-build');
+    expect(normalizeTagSlug('One_Two_Three Four')).toBe('one-two');
+    expect(normalizeTagSlug('--Deep   Work__Now--')).toBe('deep-work');
+    expect(normalizeTagSlug('!!!   ')).toBe('');
   });
 });

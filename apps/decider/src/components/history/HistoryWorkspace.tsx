@@ -10,11 +10,7 @@ import {
   Target,
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
-import {
-  CATEGORY_LABELS,
-  type ItemCategory,
-  type QueueItem,
-} from '../../types/decision';
+import { type QueueItem } from '../../types/decision';
 import { HistoryItemCard } from './HistoryItemCard';
 import { RuminationModal } from './RuminationModal';
 
@@ -37,11 +33,13 @@ function isItemOverrunOrOverPolished(item: QueueItem): boolean {
 }
 
 export function HistoryWorkspace() {
-  const { items, setCheckInTargetId } = useDecisions();
+  const { items, tags, setCheckInTargetId } = useDecisions();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<HistoryFilter>('all');
-  const [categoryFilter, setCategoryFilter] = useState<ItemCategory | 'all'>('all');
+  const [tagFilter, setTagFilter] = useState<string>('all');
   const [ruminationItem, setRuminationItem] = useState<QueueItem | null>(null);
+
+  const tagNameById = useMemo(() => new Map(tags.map((t) => [t.id, t.name])), [tags]);
 
   const nowMs = Date.now();
 
@@ -83,15 +81,18 @@ export function HistoryWorkspace() {
       if (activeFilter === 'decisions' && item.kind !== 'decision') return false;
       if (activeFilter === 'overrun' && !isItemOverrunOrOverPolished(item)) return false;
       if (activeFilter === 'due-checkin' && !isItemDueCheckIn(item, nowMs)) return false;
-      if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+      if (tagFilter !== 'all' && !item.tags.some((t) => t.tagId === tagFilter)) return false;
       if (q) {
+        const tagNames = item.tags
+          .map((t) => tagNameById.get(t.tagId) ?? t.tagId.replace(/^tag-/, ''))
+          .join(' ');
         const haystack = [
           item.title,
           item.chosenOptionLabel,
           item.acceptedTradeoff,
           item.goodEnoughBar,
           item.outcomeReview?.reflectionNote,
-          CATEGORY_LABELS[item.category],
+          tagNames,
         ]
           .filter(Boolean)
           .join(' ')
@@ -100,7 +101,7 @@ export function HistoryWorkspace() {
       }
       return true;
     });
-  }, [activeFilter, categoryFilter, completedItems, nowMs, searchQuery]);
+  }, [activeFilter, completedItems, nowMs, searchQuery, tagFilter, tagNameById]);
 
   const filterPills: { id: HistoryFilter; label: string }[] = [
     { id: 'all', label: 'All' },
@@ -233,15 +234,24 @@ export function HistoryWorkspace() {
           <div className="flex items-center gap-2">
             <Filter className="h-4 w-4 text-slate-400" />
             <select
-              value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value as ItemCategory | 'all')}
-              aria-label="Filter by category"
+              value={tagFilter}
+              onChange={(e) => setTagFilter(e.target.value)}
+              aria-label="Filter by tag"
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
-              <option value="all">All Categories</option>
-              {(Object.keys(CATEGORY_LABELS) as ItemCategory[]).map((cat) => (
-                <option key={cat} value={cat}>
-                  {CATEGORY_LABELS[cat]}
+              <option
+                value="all"
+                className="bg-white text-black dark:bg-slate-950 dark:text-white"
+              >
+                All Tags
+              </option>
+              {tags.map((tag) => (
+                <option
+                  key={tag.id}
+                  value={tag.id}
+                  className="bg-white text-black dark:bg-slate-950 dark:text-white"
+                >
+                  {tag.name}
                 </option>
               ))}
             </select>

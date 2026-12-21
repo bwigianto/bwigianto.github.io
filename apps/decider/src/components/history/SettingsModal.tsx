@@ -1,17 +1,31 @@
 import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
+  AlertCircle,
   Bell,
   Check,
   Download,
+  Eye,
+  EyeOff,
+  Loader2,
   RotateCcw,
   Settings,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
   X,
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
+import { EmbedderStatusPill } from '../common/EmbedderStatusPill';
+import { loadLlmConfig } from '../../db/storage';
 import { playTimerChime } from '../../engine/focusEngine';
+import {
+  DEFAULT_LLM_CONFIG,
+  geminiProvider,
+  PRESET_GEMINI_MODELS,
+  type LlmConfig,
+  type TestConnectionResult,
+} from '../../intelligence/llm';
 import type { TimerSettings } from '../../types/decision';
 
 interface SettingsModalProps {
@@ -22,7 +36,9 @@ interface SettingsModalProps {
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const {
     timerSettings,
+    embedderStatus,
     updateTimerSettings,
+    updateLlmConfig,
     exportJson,
     importJson,
     resetPersonalData,
@@ -30,6 +46,12 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
   const [draft, setDraft] = useState<TimerSettings>(timerSettings);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [draftLlm, setDraftLlm] = useState<LlmConfig>({ ...DEFAULT_LLM_CONFIG });
+  const [useCustomModel, setUseCustomModel] = useState(false);
+  const [showKey, setShowKey] = useState(false);
+  const [llmSavedBanner, setLlmSavedBanner] = useState<string | null>(null);
+  const [isTestingKey, setIsTestingKey] = useState(false);
+  const [testResult, setTestResult] = useState<TestConnectionResult | null>(null);
   const [dataMessage, setDataMessage] = useState<{
     tone: 'success' | 'error';
     text: string;
@@ -38,12 +60,29 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setDraft(timerSettings);
-      setSavedBanner(null);
-      setDataMessage(null);
-      setConfirmResetStep(false);
-    }
+    if (!isOpen) return;
+
+    let cancelled = false;
+    setDraft(timerSettings);
+    setSavedBanner(null);
+    setShowKey(false);
+    setLlmSavedBanner(null);
+    setIsTestingKey(false);
+    setTestResult(null);
+    setDataMessage(null);
+    setConfirmResetStep(false);
+
+    void loadLlmConfig().then((config) => {
+      if (cancelled) return;
+      setDraftLlm(config);
+      setUseCustomModel(
+        !(PRESET_GEMINI_MODELS as readonly string[]).includes(config.modelId),
+      );
+    });
+
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, timerSettings]);
 
   if (!isOpen) return null;
@@ -81,6 +120,43 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     await updateTimerSettings(draft);
     setSavedBanner('Timer settings saved.');
     window.setTimeout(() => setSavedBanner(null), 2500);
+  };
+
+  const handleModelSelectChange = (value: string) => {
+    setLlmSavedBanner(null);
+    setTestResult(null);
+    if (value === '__custom__') {
+      setUseCustomModel(true);
+      return;
+    }
+    setUseCustomModel(false);
+    setDraftLlm((prev) => ({ ...prev, modelId: value }));
+  };
+
+  const handleSaveLlmSettings = async () => {
+    const normalized: LlmConfig = {
+      provider: 'gemini',
+      modelId: draftLlm.modelId.trim() || DEFAULT_LLM_CONFIG.modelId,
+      apiKey: draftLlm.apiKey.trim(),
+    };
+    await updateLlmConfig(normalized);
+    setDraftLlm(normalized);
+    setUseCustomModel(
+      !(PRESET_GEMINI_MODELS as readonly string[]).includes(normalized.modelId),
+    );
+    setLlmSavedBanner('AI settings saved.');
+    window.setTimeout(() => setLlmSavedBanner(null), 2500);
+  };
+
+  const handleTestKey = async () => {
+    setIsTestingKey(true);
+    setTestResult(null);
+    try {
+      const result = await geminiProvider.testConnection(draftLlm);
+      setTestResult(result);
+    } finally {
+      setIsTestingKey(false);
+    }
   };
 
   const handleExport = async () => {
@@ -326,7 +402,156 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
             </div>
           </section>
 
-          {/* Section 2: Local Data Sovereignty */}
+          {/* Section 2: AI Auto-Tagging (BYOK) */}
+          <section className="space-y-4 border-t border-slate-200 pt-5 dark:border-slate-800">
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    AI Auto-Tagging (BYOK)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Your Gemini API key stays strictly in local browser IndexedDB and is excluded
+                    from JSON workspace backups.
+                  </p>
+                </div>
+              </div>
+              <EmbedderStatusPill status={embedderStatus} />
+            </div>
+
+            <div className="space-y-3">
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Gemini API Key
+                </span>
+                <div className="relative">
+                  <input
+                    type={showKey ? 'text' : 'password'}
+                    value={draftLlm.apiKey}
+                    onChange={(e) => {
+                      setDraftLlm((prev) => ({ ...prev, apiKey: e.target.value }));
+                      setLlmSavedBanner(null);
+                      setTestResult(null);
+                    }}
+                    placeholder="Paste your restricted Gemini API key"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-10 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowKey((prev) => !prev)}
+                    aria-label={showKey ? 'Hide API key' : 'Show API key'}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-slate-400 transition hover:text-slate-600 dark:hover:text-slate-200"
+                  >
+                    {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </label>
+
+              <label className="block space-y-1">
+                <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Gemini Model
+                </span>
+                <select
+                  value={useCustomModel ? '__custom__' : draftLlm.modelId}
+                  onChange={(e) => handleModelSelectChange(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
+                >
+                  {PRESET_GEMINI_MODELS.map((model) => (
+                    <option
+                      key={model}
+                      value={model}
+                      className="bg-white text-black dark:bg-slate-950 dark:text-white"
+                    >
+                      {model}
+                      {model === DEFAULT_LLM_CONFIG.modelId ? ' (default)' : ''}
+                    </option>
+                  ))}
+                  <option
+                    value="__custom__"
+                    className="bg-white text-black dark:bg-slate-950 dark:text-white"
+                  >
+                    Custom model ID...
+                  </option>
+                </select>
+              </label>
+
+              {useCustomModel && (
+                <label className="block space-y-1">
+                  <span className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                    Custom Model ID
+                  </span>
+                  <input
+                    type="text"
+                    value={draftLlm.modelId}
+                    onChange={(e) => {
+                      setDraftLlm((prev) => ({ ...prev, modelId: e.target.value }));
+                      setLlmSavedBanner(null);
+                      setTestResult(null);
+                    }}
+                    placeholder="e.g. gemini-3.5-flash-lite"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-black focus:border-indigo-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-900"
+                  />
+                </label>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-h-[1.25rem]">
+                {llmSavedBanner && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                    <Check className="h-3.5 w-3.5" />
+                    {llmSavedBanner}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTestKey}
+                  disabled={isTestingKey}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                >
+                  {isTestingKey && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  {isTestingKey ? 'Testing...' : 'Test Key'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveLlmSettings}
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-500"
+                >
+                  Save AI Settings
+                </button>
+              </div>
+            </div>
+
+            {testResult && (
+              <div
+                role="status"
+                className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs ${
+                  testResult.ok
+                    ? 'border-emerald-500/30 bg-emerald-500/[0.08] text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-500/30 bg-rose-500/[0.08] text-rose-700 dark:text-rose-300'
+                }`}
+              >
+                {testResult.ok ? (
+                  <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>{testResult.message}</span>
+              </div>
+            )}
+          </section>
+
+          {/* Section 3: Local Data Sovereignty */}
           <section className="space-y-3 border-t border-slate-200 pt-5 dark:border-slate-800">
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">

@@ -18,7 +18,6 @@ import {
 } from '../../engine/focusEngine';
 import {
   BANDWIDTH_LABELS,
-  CATEGORY_LABELS,
   CONFIDENCE_LABELS,
   DEADLINE_LABELS,
   INTERNAL_STATE_LABELS,
@@ -27,7 +26,6 @@ import {
   type DeadlineReality,
   type EstimateConfidence,
   type InternalState,
-  type ItemCategory,
   type ItemKind,
   type QueueItem,
   type Reversibility,
@@ -39,14 +37,13 @@ import {
 const TASK_POMO_PRESETS = [1, 2, 3, 4] as const;
 const DECISION_MINUTE_PRESETS = [5, 15, 25] as const;
 
-const CATEGORIES = Object.keys(CATEGORY_LABELS) as ItemCategory[];
 const SOCIAL_CONTEXTS = Object.keys(SOCIAL_CONTEXT_LABELS) as SocialContext[];
 const BANDWIDTHS = Object.keys(BANDWIDTH_LABELS) as BandwidthState[];
 const INTERNAL_STATES = Object.keys(INTERNAL_STATE_LABELS) as InternalState[];
 const DEADLINES = Object.keys(DEADLINE_LABELS) as DeadlineReality[];
 
 export function IntakeCard() {
-  const { upsertItem, timerSettings, setSelectedItemId } = useDecisions();
+  const { upsertItem, timerSettings, setSelectedItemId, taxonomyVersion } = useDecisions();
 
   const [kind, setKind] = useState<ItemKind>('task');
   const [title, setTitle] = useState('');
@@ -65,8 +62,7 @@ export function IntakeCard() {
   const [optionInputs, setOptionInputs] = useState<string[]>(['', '']);
   const [clarity, setClarity] = useState<WinnerClarity>('parity-tie');
 
-  // Context Metadata (kept with clean defaults for Analytics Lab & future auto-tagging)
-  const [category, setCategory] = useState<ItemCategory>('work');
+  // Context Metadata (kept with clean defaults for Analytics Lab; tags stay empty at intake)
   const [socialContext, setSocialContext] = useState<SocialContext>('solo-private');
   const [bandwidth, setBandwidth] = useState<BandwidthState>('normal');
   const [internalState, setInternalState] = useState<InternalState>('calm');
@@ -164,7 +160,9 @@ export function IntakeCard() {
             ? filledOptions.map((label, idx) => ({ id: `opt-${Date.now()}-${idx}`, label }))
             : [],
         clarity: kind === 'decision' ? clarity : undefined,
-        category,
+        tags: [],
+        tagStatus: 'pending',
+        taxonomyVersion,
         socialContext,
         bandwidth,
         internalState,
@@ -517,28 +515,6 @@ export function IntakeCard() {
               <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 <Sparkles className="h-3.5 w-3.5 text-sky-500" />
                 Context Metadata
-              </div>
-
-              <div>
-                <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                  Category
-                </div>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  {CATEGORIES.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategory(cat)}
-                      className={`rounded-lg border px-2 py-0.5 text-[11px] font-medium transition ${
-                        category === cat
-                          ? 'border-slate-900 bg-slate-900 text-white dark:border-slate-100 dark:bg-slate-100 dark:text-slate-900'
-                          : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
-                      }`}
-                    >
-                      {CATEGORY_LABELS[cat]}
-                    </button>
-                  ))}
-                </div>
               </div>
 
               <div>
