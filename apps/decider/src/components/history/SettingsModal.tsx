@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import { EmbedderStatusPill } from '../common/EmbedderStatusPill';
-import { loadLlmConfig, saveLlmConfig } from '../../db/storage';
+import { loadLlmConfig } from '../../db/storage';
 import { playTimerChime } from '../../engine/focusEngine';
 import {
   DEFAULT_LLM_CONFIG,
@@ -38,6 +38,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
     timerSettings,
     embedderStatus,
     updateTimerSettings,
+    updateLlmConfig,
     exportJson,
     importJson,
     resetPersonalData,
@@ -138,7 +139,7 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
       modelId: draftLlm.modelId.trim() || DEFAULT_LLM_CONFIG.modelId,
       apiKey: draftLlm.apiKey.trim(),
     };
-    await saveLlmConfig(normalized);
+    await updateLlmConfig(normalized);
     setDraftLlm(normalized);
     setUseCustomModel(
       !(PRESET_GEMINI_MODELS as readonly string[]).includes(normalized.modelId),
