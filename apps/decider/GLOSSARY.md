@@ -73,4 +73,3 @@ _Avoid_: Auto-category
 **Tag Proposal**:
 A candidate new **Tag** and definition discovered from a cluster of **Queue Items** that lacked a strong match in the current **Taxonomy**, awaiting user approval before backfilling older items.
 _Avoid_: Suggested category, raw cluster
-

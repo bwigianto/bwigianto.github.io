@@ -1,0 +1,57 @@
+{
+  "palette": {
+    "sky-blue": { "label": "Sky Blue", "hex": "#0ea5e9" },
+    "berry-rose": { "label": "Berry Rose", "hex": "#e11d48" },
+    "sunny-gold": { "label": "Sunny Gold", "hex": "#f59e0b" }
+  },
+  "characters": [
+    {
+      "id": "uncle-bryan",
+      "name": "Uncle Bryan",
+      "artist": "Violet",
+      "sprite": "sketch_hop/characters/uncle-bryan.png",
+      "signatureColor": "sky-blue",
+      "trait": {
+        "name": "Bouncy",
+        "summary": "Higher jumps + Double-Hop",
+        "airAction": "double-hop",
+        "jumpMultiplier": 1.25,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.0
+      }
+    },
+    {
+      "id": "aunt-dave",
+      "name": "Aunt Dave",
+      "artist": "Violet",
+      "sprite": "sketch_hop/characters/aunt-dave.png",
+      "signatureColor": "berry-rose",
+      "trait": {
+        "name": "Floaty",
+        "summary": "Low gravity + Hold to Glide",
+        "airAction": "glide",
+        "jumpMultiplier": 1.0,
+        "gravityMultiplier": 0.65,
+        "glideGravityMultiplier": 0.28,
+        "speedMultiplier": 1.0
+      }
+    },
+    {
+      "id": "zippy",
+      "name": "Zippy",
+      "artist": "Sketchbook Originals",
+      "sprite": "sketch_hop/characters/zippy.png",
+      "signatureColor": "sunny-gold",
+      "trait": {
+        "name": "Zippy",
+        "summary": "Fast sprint + Double-Hop",
+        "airAction": "double-hop",
+        "jumpMultiplier": 1.05,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.25
+      }
+    }
+  ]
+}

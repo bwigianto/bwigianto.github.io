@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Sketch-Hop Runner — MindArcade</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Inter:wght@600;800&display=swap');
+
+        html, body {
+            font-family: 'Inter', sans-serif;
+            background-color: #fdf8ec;
+            height: 100dvh;
+            width: 100vw;
+            margin: 0;
+            overflow: hidden;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        .sketch-title {
+            font-family: 'Fredoka', 'Inter', sans-serif;
+        }
+
+        .paper-card {
+            background-color: #fffdf7;
+            border: 3px solid #3a2218;
+            box-shadow: 6px 6px 0 rgba(58, 34, 24, 0.14);
+        }
+
+        .sketch-btn {
+            border: 3px solid #3a2218;
+            box-shadow: 0 4px 0 #3a2218;
+            transition: transform 0.08s ease, box-shadow 0.08s ease;
+        }
+
+        .sketch-btn:active {
+            transform: translateY(3px);
+            box-shadow: 0 1px 0 #3a2218;
+        }
+
+        .picker-scroll {
+            touch-action: pan-y;
+        }
+    </style>
+</head>
+<body class="flex flex-col text-[#3a2218]">
+
+    <!-- Minimal Top HUD -->
+    <header class="flex-none h-14 px-3 sm:px-5 bg-[#fffdf7]/95 border-b-2 border-[#3a2218]/15 flex items-center justify-between z-30">
+        <div class="flex items-center gap-2 sm:gap-3">
+            <button id="home-btn" type="button" class="w-9 h-9 rounded-xl border-2 border-[#3a2218]/20 bg-white hover:bg-amber-50 flex items-center justify-center text-[#3a2218] transition-colors" aria-label="Back to MindArcade" title="Back to MindArcade">
+                <i class="fa-solid fa-house text-sm"></i>
+            </button>
+            <div class="flex items-center gap-2 pl-2 border-l-2 border-[#3a2218]/10">
+                <img id="active-avatar" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Active character" class="w-8 h-9 object-contain" />
+                <div class="leading-tight hidden sm:block">
+                    <div id="active-name" class="font-extrabold text-sm">Uncle Bryan</div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-orange-600">Sketch-Hop</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-4 sm:gap-6">
+            <div class="text-right leading-none">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-[#3a2218]/50">Score</div>
+                <div id="score-display" class="font-black text-xl tabular-nums">0</div>
+            </div>
+            <div class="text-right leading-none">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-[#3a2218]/50">Best</div>
+                <div id="best-display" class="font-black text-xl tabular-nums text-orange-600">0</div>
+            </div>
+            <button id="mute-btn" type="button" class="w-9 h-9 rounded-xl border-2 border-[#3a2218]/20 bg-white hover:bg-amber-50 flex items-center justify-center text-[#3a2218] transition-colors" aria-label="Mute sounds" title="Mute sounds">
+                <i id="mute-icon" class="fa-solid fa-volume-high text-sm"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Full-bleed Play Stage (zero on-screen action buttons) -->
+    <main id="stage" class="relative flex-grow w-full overflow-hidden cursor-pointer">
+        <canvas id="game-canvas" class="block w-full h-full"></canvas>
+
+        <!-- Start / Character Picker Overlay -->
+        <div id="start-overlay" class="picker-scroll absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-6 bg-[#fdf8ec]/75 backdrop-blur-[2px] overflow-y-auto">
+            <div class="paper-card rounded-3xl w-full max-w-xl p-4 sm:p-6 my-auto">
+                <div class="text-center mb-4">
+                    <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-700 text-xs font-extrabold uppercase tracking-wider border border-orange-300">
+                        <i class="fa-solid fa-pencil"></i> One-Thumb Runner
+                    </span>
+                    <h1 class="sketch-title text-3xl sm:text-4xl font-bold mt-2 text-[#3a2218]">Sketch-Hop Runner</h1>
+                    <p class="text-xs sm:text-sm font-semibold text-[#3a2218]/70 mt-1">Pick your sticker friend and hop across the sketchbook!</p>
+                </div>
+
+                <!-- Character Picker Grid -->
+                <div id="character-picker" class="grid grid-cols-3 gap-2 sm:gap-3 mb-4"></div>
+
+                <p id="control-hint" class="text-center text-xs font-bold text-[#3a2218]/75 bg-amber-50 border border-amber-900/15 rounded-xl px-3 py-2 mb-4"></p>
+
+                <button id="start-btn" type="button" class="sketch-btn w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-black text-lg tracking-wide">
+                    Tap to Hop!
+                </button>
+            </div>
+        </div>
+
+        <!-- Game Over Overlay -->
+        <div id="gameover-overlay" class="hidden absolute inset-0 z-20 flex items-center justify-center p-4 bg-[#fdf8ec]/75 backdrop-blur-[2px]">
+            <div class="paper-card rounded-3xl w-full max-w-sm p-6 text-center">
+                <div id="go-new-best" class="hidden inline-block mb-2 px-3 py-1 rounded-full bg-amber-300 text-[#3a2218] text-xs font-black uppercase tracking-wider border-2 border-[#3a2218]">
+                    New High Score!
+                </div>
+                <h2 class="sketch-title text-3xl font-bold text-[#3a2218]">Nice Hopping!</h2>
+                <p id="go-reason" class="text-sm font-semibold text-[#3a2218]/70 mt-1">Hopped right off the page!</p>
+
+                <div class="grid grid-cols-2 gap-3 my-5">
+                    <div class="rounded-2xl bg-amber-50 border-2 border-[#3a2218]/15 p-3">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-[#3a2218]/50">Score</div>
+                        <div id="go-score" class="font-black text-3xl tabular-nums text-[#3a2218]">0</div>
+                    </div>
+                    <div class="rounded-2xl bg-orange-50 border-2 border-orange-300 p-3">
+                        <div class="text-[10px] font-bold uppercase tracking-wider text-orange-700/70">All-Time Best</div>
+                        <div id="go-best" class="font-black text-3xl tabular-nums text-orange-600">0</div>
+                    </div>
+                </div>
+
+                <div id="go-char-best" class="text-xs font-bold text-[#3a2218]/65 mb-5"></div>
+
+                <div class="flex flex-col gap-2.5">
+                    <button id="replay-btn" type="button" class="sketch-btn w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-black text-lg">
+                        Hop Again!
+                    </button>
+                    <button id="switch-char-btn" type="button" class="w-full py-2.5 rounded-xl bg-white hover:bg-amber-50 border-2 border-[#3a2218]/25 font-bold text-sm text-[#3a2218]">
+                        Switch Character
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script type="module" src="sketch_hop/js/main.mjs"></script>
+</body>
+</html>
