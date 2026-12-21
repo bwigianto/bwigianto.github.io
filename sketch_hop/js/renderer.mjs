@@ -2,6 +2,7 @@ const PAPER_BG = '#fdf8ec';
 const GRID_LINE = 'rgba(56, 189, 248, 0.18)';
 const MARGIN_LINE = 'rgba(244, 63, 94, 0.22)';
 const INK_DARK = '#3a2218';
+const RAINBOW_COLORS = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7'];
 
 function wobble(seed, amp = 2) {
   return Math.sin(seed * 12.9898) * amp;
@@ -43,41 +44,41 @@ export function createRenderer(canvas, { manifest }) {
       y,
       text,
       color,
-      life: 0.75,
-      maxLife: 0.75,
+      life: 0.78,
+      maxLife: 0.78,
     });
   }
 
   function handleEvents(events, state) {
-    const sigHex = manifest.palette[state.character.signatureColor]?.hex || '#0ea5e9';
+    const accentHex = state.character.accentColor || '#0ea5e9';
     for (const ev of events) {
-      if (ev.type === 'jump' || ev.type === 'double-hop') {
-        spawnBurst(ev.screenX, ev.y - 4, '#cbd5e1', 7, 110);
-      } else if (ev.type === 'puddle-slip') {
-        spawnBurst(ev.screenX, ev.y - 6, '#1e293b', 9, 145);
-        spawnBurst(ev.screenX, ev.y - 6, '#64748b', 5, 115);
-        spawnPopup(ev.screenX, ev.y - 92, 'SLIP! \u2B05', '#334155');
-      } else if (ev.type === 'sticker-bounce') {
-        spawnBurst(ev.screenX, ev.y - 22, '#34d399', 12, 185);
+      if (ev.type === 'jump' || ev.type === 'air-hop') {
+        const col = ev.type === 'air-hop' && ev.hop >= 2 ? '#14b8a6' : '#cbd5e1';
+        spawnBurst(ev.screenX, ev.y - 4, col, ev.type === 'air-hop' ? 9 : 7, 120);
+      } else if (ev.type === 'poo-slip') {
+        spawnBurst(ev.screenX, ev.y - 8, '#78350f', 9, 140);
+        spawnBurst(ev.screenX, ev.y - 12, '#a16207', 5, 110);
+        spawnPopup(ev.screenX, ev.y - 90, 'EW! \u2B05', '#78350f');
+      } else if (ev.type === 'spring-bounce') {
+        spawnBurst(ev.screenX, ev.y - 14, '#34d399', 13, 195);
         spawnPopup(ev.screenX, ev.y - 48, 'BOING! \u2B06', '#059669');
-      } else if (ev.type === 'sticker-bump') {
-        spawnBurst(ev.screenX, ev.y, '#7e22ce', 10, 145);
-        spawnBurst(ev.screenX, ev.y, '#475569', 5, 110);
-        spawnPopup(ev.screenX, ev.y - 36, 'SPIKE! \u2B05', '#7e22ce');
-      } else if (ev.type === 'sticker-smash') {
-        spawnBurst(ev.screenX, ev.y, '#fbbf24', 18, 250);
-        spawnBurst(ev.screenX, ev.y, '#f43f5e', 10, 210);
-        spawnPopup(ev.screenX, ev.y - 26, '+100!', '#ea580c');
-      } else if (ev.type === 'doodle-match') {
-        spawnBurst(ev.screenX, ev.y, ev.color || sigHex, 10, 160);
-        const label = state.dashTimer <= 0 ? `\u26A1 ${ev.ring}/5` : '+50';
-        spawnPopup(ev.screenX, ev.y - 24, label, ev.color || sigHex);
-      } else if (ev.type === 'doodle-off') {
-        spawnBurst(ev.screenX, ev.y, ev.color || '#94a3b8', 5, 105);
-        spawnPopup(ev.screenX, ev.y - 18, '+25', '#64748b');
+      } else if (ev.type === 'star-collect') {
+        if (ev.tier === 'rainbow') {
+          RAINBOW_COLORS.forEach((c) => spawnBurst(ev.screenX, ev.y, c, 4, 240));
+          spawnPopup(ev.screenX, ev.y - 28, '+250 \u26A1DASH!', '#9333ea');
+        } else if (ev.tier === 'green') {
+          spawnBurst(ev.screenX, ev.y, '#22c55e', 13, 190);
+          spawnPopup(ev.screenX, ev.y - 26, '+125 \u26A1\u26A1', '#15803d');
+        } else if (ev.tier === 'blue') {
+          spawnBurst(ev.screenX, ev.y, '#3b82f6', 9, 155);
+          spawnPopup(ev.screenX, ev.y - 22, `+50 \u26A1${ev.ring}/${ev.maxRing}`, '#2563eb');
+        } else {
+          spawnBurst(ev.screenX, ev.y, '#ef4444', 7, 130);
+          spawnPopup(ev.screenX, ev.y - 20, `+25`, '#dc2626');
+        }
       } else if (ev.type === 'boost-dash') {
-        spawnBurst(ev.screenX, ev.y, ev.color || sigHex, 24, 280);
-        spawnPopup(ev.screenX, ev.y - 64, '\u26A1 BOOST DASH!', ev.color || sigHex);
+        spawnBurst(ev.screenX, ev.y, ev.color || accentHex, 24, 280);
+        spawnPopup(ev.screenX, ev.y - 68, '\u26A1 BOOST DASH!', ev.color || accentHex);
       }
     }
   }
@@ -108,7 +109,7 @@ export function createRenderer(canvas, { manifest }) {
         popups.splice(i, 1);
         continue;
       }
-      pop.y -= 48 * dt;
+      pop.y -= 50 * dt;
     }
 
     const ch = state.character;
@@ -150,7 +151,7 @@ export function createRenderer(canvas, { manifest }) {
     }
     ctx.stroke();
 
-    // Subtle repeating notebook margin line (parallaxed far back)
+    // Subtle repeating notebook margin line
     const marginSpacing = 540;
     const mStart = -((cameraX * 0.14) % marginSpacing);
     ctx.strokeStyle = MARGIN_LINE;
@@ -162,7 +163,7 @@ export function createRenderer(canvas, { manifest }) {
     }
     ctx.stroke();
 
-    // Faint hand-sketched background clouds
+    // Faint hand-sketched clouds
     const cloudSpan = 340;
     const cOff = -((cameraX * 0.18) % cloudSpan);
     ctx.strokeStyle = 'rgba(148, 163, 184, 0.34)';
@@ -233,13 +234,11 @@ export function createRenderer(canvas, { manifest }) {
     const topY = p.y;
     const bodyH = Math.max(46, h - topY + 20);
 
-    // Subtle paper drop shadow
     ctx.fillStyle = 'rgba(58, 34, 24, 0.08)';
     ctx.beginPath();
     ctx.roundRect(sx + 4, topY + 6, p.width, bodyH, 12);
     ctx.fill();
 
-    // Warm kraft notebook cardboard body
     ctx.fillStyle = '#e7d5b7';
     ctx.strokeStyle = INK_DARK;
     ctx.lineWidth = 3;
@@ -248,7 +247,6 @@ export function createRenderer(canvas, { manifest }) {
     ctx.fill();
     ctx.stroke();
 
-    // Pencil diagonal cross-hatching texture
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(sx + 3, topY + 18, p.width - 6, bodyH - 22, 8);
@@ -263,7 +261,6 @@ export function createRenderer(canvas, { manifest }) {
     ctx.stroke();
     ctx.restore();
 
-    // Thick crayon turf cap on top
     ctx.fillStyle = '#84cc16';
     ctx.strokeStyle = INK_DARK;
     ctx.lineWidth = 2.6;
@@ -284,298 +281,269 @@ export function createRenderer(canvas, { manifest }) {
     ctx.stroke();
   }
 
-  function drawPuddle(pud, cameraX, elapsed) {
-    const sx = pud.x - cameraX;
-    const midX = sx + pud.width * 0.5;
-    const halfW = pud.width * 0.5;
-    const y = pud.y + 3;
-    const ripple = Math.sin(elapsed * 5 + pud.x * 0.05) * 1.4;
+  function drawPoo(poo, cameraX, elapsed) {
+    const midX = poo.x - cameraX + poo.width * 0.5;
+    const baseY = poo.y + 2;
 
     ctx.save();
-    // Dark spilled India-ink blot (strictly separate from Sky Blue character signature color)
-    ctx.fillStyle = '#1e293b';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2.6;
+    ctx.translate(midX, baseY);
+
+    // Animated wavy stink lines rising above the Poo sticker
+    ctx.strokeStyle = 'rgba(120, 53, 15, 0.55)';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    const sway = Math.sin(elapsed * 5 + poo.x * 0.05) * 3;
+    for (const offX of [-10, 10]) {
+      ctx.beginPath();
+      ctx.moveTo(offX + sway * 0.4, -44);
+      ctx.quadraticCurveTo(offX - 4 + sway, -51, offX + sway * 0.4, -56);
+      ctx.quadraticCurveTo(offX + 4 + sway, -61, offX + sway * 0.4, -67);
+      ctx.stroke();
+    }
+
+    // White die-cut backing
+    ctx.fillStyle = '#fffdf7';
     ctx.beginPath();
-    ctx.ellipse(midX, y + 3, halfW + ripple, 9.5, 0, 0, Math.PI * 2);
+    ctx.roundRect(-25, -42, 50, 44, 20);
+    ctx.fill();
+
+    // 3 stacked soft-serve swirl tiers
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2.4;
+    ctx.lineJoin = 'round';
+
+    // Bottom tier
+    ctx.fillStyle = '#78350f';
+    ctx.beginPath();
+    ctx.roundRect(-21, -15, 42, 16, 8);
     ctx.fill();
     ctx.stroke();
 
-    // Organic side blot lobes
+    // Middle tier
+    ctx.fillStyle = '#92400e';
     ctx.beginPath();
-    ctx.ellipse(midX - halfW * 0.62, y + 2, 11, 6.5, -0.15, 0, Math.PI * 2);
-    ctx.ellipse(midX + halfW * 0.58, y + 3.5, 10, 6, 0.15, 0, Math.PI * 2);
+    ctx.roundRect(-15, -27, 30, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+
+    // Top swirl peak
+    ctx.fillStyle = '#a16207';
+    ctx.beginPath();
+    ctx.moveTo(-9, -25);
+    ctx.quadraticCurveTo(-8, -38, 1, -40);
+    ctx.quadraticCurveTo(5, -35, 9, -25);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glossy highlight dot
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath();
+    ctx.ellipse(-9, -19, 4, 2, -0.3, 0, Math.PI * 2);
     ctx.fill();
 
-    // Tiny ink spatter droplets around the blot rim
+    // Silly cartoon eyes & grin
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.arc(midX - halfW - 6, y + 1, 3, 0, Math.PI * 2);
-    ctx.arc(midX + halfW + 5, y + 2, 2.4, 0, Math.PI * 2);
-    ctx.arc(midX + halfW + 10, y - 1, 1.5, 0, Math.PI * 2);
+    ctx.arc(-6, -12, 4.8, 0, Math.PI * 2);
+    ctx.arc(6, -12, 4.8, 0, Math.PI * 2);
     ctx.fill();
-
-    // Wet slate sheen + crisp white highlight
-    ctx.fillStyle = '#475569';
+    ctx.fillStyle = INK_DARK;
     ctx.beginPath();
-    ctx.ellipse(midX - halfW * 0.16, y + 1.5, halfW * 0.34, 4.2, -0.04, 0, Math.PI * 2);
+    ctx.arc(-6, -11.5, 2.2, 0, Math.PI * 2);
+    ctx.arc(6, -11.5, 2.2, 0, Math.PI * 2);
     ctx.fill();
-
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(midX - halfW * 0.22, y - 0.8, 7.5, 2, -0.1, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.arc(0, -6.5, 4.5, 0.2, Math.PI - 0.2);
+    ctx.stroke();
 
-    // Subtle animated wavy "slip" squiggles hovering just above the ink spill
-    ctx.strokeStyle = 'rgba(30, 41, 59, 0.58)';
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    const sway = Math.sin(elapsed * 6.5 + pud.x * 0.08) * 3;
-    for (const offX of [-halfW * 0.32, halfW * 0.28]) {
-      ctx.beginPath();
-      ctx.moveTo(midX + offX - 8 + sway, y - 11);
-      ctx.quadraticCurveTo(midX + offX - 2 + sway, y - 15, midX + offX + 4 + sway, y - 11);
-      ctx.quadraticCurveTo(midX + offX + 9 + sway, y - 7, midX + offX + 12 + sway, y - 11);
-      ctx.stroke();
-    }
     ctx.restore();
   }
 
-  function drawFloatingSticker(s, cameraX, elapsed) {
-    if (s.shattered) return;
-    const sx = s.x - cameraX;
-    const bobY = s.y + Math.sin(elapsed * 3.8 + s.x * 0.04) * 4;
-    const r = s.radius;
+  function drawSpring(sp, cameraX, elapsed) {
+    const sx = sp.x - cameraX;
+    const bounceStretch = sp.bounceAnim > 0 ? Math.sin((sp.bounceAnim / 0.35) * Math.PI) * 14 : 0;
+    const idleBob = Math.sin(elapsed * 4 + sp.x * 0.04) * 1.5;
+    const padOffsetY = -16 - bounceStretch - idleBob;
 
     ctx.save();
-    ctx.translate(sx, bobY);
+    ctx.translate(sx, sp.y + 22);
 
-    // Helper path for the spiky bottom/side bumper silhouette (angles from -0.05pi to 1.05pi)
-    const spikeCount = 7;
-    const buildSpikePath = (baseR, spikeLen) => {
-      const startAng = -0.05 * Math.PI;
-      const endAng = 1.05 * Math.PI;
-      const step = (endAng - startAng) / (spikeCount * 2);
-      ctx.beginPath();
-      ctx.moveTo(Math.cos(startAng) * baseR, Math.sin(startAng) * baseR);
-      for (let i = 1; i < spikeCount * 2; i++) {
-        const ang = startAng + i * step;
-        const rad = i % 2 === 1 ? baseR + spikeLen : baseR * 0.96;
-        ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
-      }
-      ctx.lineTo(Math.cos(endAng) * baseR, Math.sin(endAng) * baseR);
-      ctx.closePath();
-    };
-
-    // 1. Soft drop shadow behind whole dual-zone sticker
-    ctx.save();
-    ctx.translate(3, 5);
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
-    buildSpikePath(r + 4, 10);
-    ctx.fill();
+    // White die-cut sticker shadow + backing
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.16)';
     ctx.beginPath();
-    ctx.roundRect(-(r + 6), -(r + 6), (r + 6) * 2, r + 14, 12);
+    ctx.roundRect(-27, padOffsetY - 12, 54, Math.abs(padOffsetY) + 18, 12);
     ctx.fill();
-    ctx.restore();
-
-    // 2. White die-cut paper sticker backing
     ctx.fillStyle = '#ffffff';
-    buildSpikePath(r + 4, 10);
-    ctx.fill();
     ctx.beginPath();
-    ctx.roundRect(-(r + 6), -(r + 6), (r + 6) * 2, r + 14, 12);
+    ctx.roundRect(-29, padOffsetY - 15, 58, Math.abs(padOffsetY) + 19, 12);
     ctx.fill();
 
-    // 3. Bottom & sides: dark purple/charcoal spiky hazard bumper
-    ctx.fillStyle = '#4c1d95';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 2.6;
-    ctx.lineJoin = 'round';
-    buildSpikePath(r, 9.5);
+    // Base plate
+    ctx.fillStyle = '#64748b';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.roundRect(-20, -6, 40, 8, 4);
     ctx.fill();
     ctx.stroke();
 
-    // Inner darker shading semicircle on hazard base
-    ctx.fillStyle = '#3b0764';
-    ctx.beginPath();
-    ctx.arc(0, 1, r * 0.72, 0, Math.PI);
-    ctx.fill();
-
-    // Mischievous grumpy eyes facing left toward the oncoming character
-    ctx.fillStyle = '#f8fafc';
-    ctx.beginPath();
-    ctx.arc(-8, 10, 4.5, 0, Math.PI * 2);
-    ctx.arc(5, 10, 4.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#1e293b';
-    ctx.beginPath();
-    ctx.arc(-9.5, 10.5, 2.2, 0, Math.PI * 2);
-    ctx.arc(3.5, 10.5, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-    // Furrowed V-brows
-    ctx.strokeStyle = '#fef3c7';
-    ctx.lineWidth = 2.2;
+    // Coiled metallic spring zig-zag (100% friendly, zero spikes!)
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 4;
+    ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    const topCoilY = padOffsetY + 2;
+    const coils = 4;
     ctx.beginPath();
-    ctx.moveTo(-13, 4.5);
-    ctx.lineTo(-4, 7.2);
-    ctx.moveTo(10, 4.5);
-    ctx.lineTo(1, 7.2);
+    for (let i = 0; i <= coils; i++) {
+      const cy = -5 + (topCoilY + 5) * (i / coils);
+      const cx = i === 0 || i === coils ? 0 : i % 2 === 0 ? -12 : 12;
+      if (i === 0) ctx.moveTo(cx, cy);
+      else ctx.lineTo(cx, cy);
+    }
     ctx.stroke();
 
-    // 4. Metallic grey coil-spring posts connecting base to top bounce pad
-    ctx.strokeStyle = '#64748b';
-    ctx.lineWidth = 3;
-    ctx.lineJoin = 'round';
-    for (const postX of [-11, 11]) {
-      ctx.beginPath();
-      ctx.moveTo(postX, 0);
-      ctx.lineTo(postX - 3.5, -3.5);
-      ctx.lineTo(postX + 3.5, -7);
-      ctx.lineTo(postX - 3.5, -10.5);
-      ctx.lineTo(postX, -13);
-      ctx.stroke();
-    }
-
-    // 5. Top cap: bright emerald-green trampoline bounce cushion
-    const padW = r * 2.08;
-    const padH = 15;
-    const padY = -r + 2;
+    // Bright emerald bounce pad cushion
     ctx.fillStyle = '#10b981';
     ctx.strokeStyle = INK_DARK;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.roundRect(-padW * 0.5, padY, padW, padH, [9, 9, 5, 5]);
+    ctx.roundRect(-24, padOffsetY - 11, 48, 14, [9, 9, 5, 5]);
     ctx.fill();
     ctx.stroke();
 
-    // Top mint highlight strip
+    // Top mint highlight
     ctx.fillStyle = '#a7f3d0';
     ctx.beginPath();
-    ctx.roundRect(-padW * 0.42, padY + 2.5, padW * 0.84, 3.8, 3);
+    ctx.roundRect(-18, padOffsetY - 8.5, 36, 3.6, 2);
     ctx.fill();
 
-    // Bold white upward bounce arrow (⬆)
-    const arrowBounce = Math.sin(elapsed * 7 + s.x) * 1.4;
+    // Crisp upward arrow chevron
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-7, padY + 10.5 + arrowBounce);
-    ctx.lineTo(0, padY + 4 + arrowBounce);
-    ctx.lineTo(7, padY + 10.5 + arrowBounce);
+    ctx.moveTo(-6, padOffsetY - 1);
+    ctx.lineTo(0, padOffsetY - 7);
+    ctx.lineTo(6, padOffsetY - 1);
     ctx.stroke();
 
     ctx.restore();
   }
 
-  function drawBoostStar(r, hex) {
-    // 5-point star path helper
-    const traceStar = (rad) => {
-      ctx.beginPath();
-      for (let i = 0; i < 10; i++) {
-        const ptR = i % 2 === 0 ? rad : rad * 0.48;
-        const ang = (Math.PI / 5) * i - Math.PI / 2;
-        const px = Math.cos(ang) * ptR;
-        const py = Math.sin(ang) * ptR;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-    };
-
-    // Crisp white die-cut sticker halo
-    traceStar(r);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 6.5;
-    ctx.lineJoin = 'round';
-    ctx.stroke();
-
-    // Saturated Signature Color fill + ink border
-    traceStar(r);
-    ctx.fillStyle = hex;
-    ctx.fill();
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-
-    // Mini center lightning bolt (⚡) matching Boost Ring icon
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 1.4;
-    ctx.lineJoin = 'round';
+  function traceStar(rad) {
     ctx.beginPath();
-    ctx.moveTo(2, -8);
-    ctx.lineTo(-4.5, 1);
-    ctx.lineTo(0.2, 1);
-    ctx.lineTo(-2, 8.5);
-    ctx.lineTo(5, -1);
-    ctx.lineTo(0.2, -1);
+    for (let i = 0; i < 10; i++) {
+      const ptR = i % 2 === 0 ? rad : rad * 0.48;
+      const ang = (Math.PI / 5) * i - Math.PI / 2;
+      const px = Math.cos(ang) * ptR;
+      const py = Math.sin(ang) * ptR;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
     ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
   }
 
-  function drawBonusGem(r, hex) {
-    // Small tilted crayon diamond/gem (visually distinct from Boost Stars & bumpers)
-    ctx.save();
-    ctx.globalAlpha = 0.85;
-    ctx.fillStyle = hex;
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 2;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 1.15);
-    ctx.lineTo(r * 0.9, 0);
-    ctx.lineTo(0, r * 1.15);
-    ctx.lineTo(-r * 0.9, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
+  function drawStar(st, cameraX, elapsed) {
+    if (st.collected) return;
+    const sx = st.x - cameraX;
+    const tierDef = manifest.starTiers[st.tier] || manifest.starTiers.red;
+    const isRainbow = st.tier === 'rainbow';
+    const isGreen = st.tier === 'green';
+    const bob = isRainbow ? 0 : Math.sin(elapsed * 4.5 + st.x * 0.08) * 4;
+    const sy = st.y + bob;
 
-    // Subtle facet highlight
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 0.72);
-    ctx.lineTo(r * 0.35, -r * 0.08);
-    ctx.lineTo(0, r * 0.15);
-    ctx.lineTo(-r * 0.35, -r * 0.08);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-  }
-
-  function drawDoodle(d, cameraX, activeColor, elapsed) {
-    if (d.collected) return;
-    const sx = d.x - cameraX;
-    const hex = manifest.palette[d.color]?.hex || '#f59e0b';
-    const isMatch = d.color === activeColor;
-    const bob = Math.sin(elapsed * 4.5 + d.x * 0.08) * 5;
+    const r = isRainbow ? 20 : isGreen ? 17.5 : st.tier === 'blue' ? 15 : 13;
 
     ctx.save();
-    ctx.translate(sx, d.y + bob);
+    ctx.translate(sx, sy);
 
-    if (isMatch) {
-      // Rotating sparkle rays around matching Boost Star
+    // Subtle jump-trail sparkles under hopping Rainbow Star
+    if (isRainbow) {
       ctx.save();
-      ctx.rotate(elapsed * 1.4 + d.x * 0.02);
-      ctx.strokeStyle = hex;
-      ctx.lineWidth = 2.2;
-      ctx.lineCap = 'round';
-      for (let i = 0; i < 4; i++) {
-        const ang = (Math.PI / 2) * i + Math.PI / 4;
+      for (let i = 1; i <= 3; i++) {
+        ctx.globalAlpha = 0.25 / i;
+        ctx.fillStyle = RAINBOW_COLORS[(Math.floor(elapsed * 8) + i) % RAINBOW_COLORS.length];
         ctx.beginPath();
-        ctx.moveTo(Math.cos(ang) * 20, Math.sin(ang) * 20);
-        ctx.lineTo(Math.cos(ang) * 26, Math.sin(ang) * 26);
+        ctx.arc(0, i * 11, 5 - i, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // Rotating sparkle rays on Green (5x) & Rainbow (10x) stars
+    if (isGreen || isRainbow) {
+      ctx.save();
+      ctx.rotate(elapsed * (isRainbow ? 2.6 : 1.4) + st.x * 0.02);
+      ctx.lineWidth = isRainbow ? 2.8 : 2.2;
+      ctx.lineCap = 'round';
+      const rays = isRainbow ? 6 : 4;
+      for (let i = 0; i < rays; i++) {
+        const ang = ((Math.PI * 2) / rays) * i;
+        ctx.strokeStyle = isRainbow
+          ? RAINBOW_COLORS[(i + Math.floor(elapsed * 6)) % RAINBOW_COLORS.length]
+          : tierDef.hex;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * (r + 4), Math.sin(ang) * (r + 4));
+        ctx.lineTo(Math.cos(ang) * (r + 10), Math.sin(ang) * (r + 10));
         ctx.stroke();
       }
       ctx.restore();
+    }
 
-      ctx.rotate(Math.sin(elapsed * 2.8 + d.x * 0.06) * 0.12);
-      drawBoostStar(17, hex);
+    ctx.rotate(Math.sin(elapsed * (isRainbow ? 4 : 2.8) + st.x * 0.06) * (isRainbow ? 0.2 : 0.12));
+
+    // White die-cut sticker halo
+    traceStar(r);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = isRainbow ? 7 : 5.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Fill: cycling 5-hue gradient for Rainbow Star, crisp crayon hue for Red/Blue/Green
+    traceStar(r);
+    if (isRainbow) {
+      const grad = ctx.createLinearGradient(-r, -r, r, r);
+      const shift = Math.floor(elapsed * 5);
+      for (let i = 0; i < RAINBOW_COLORS.length; i++) {
+        grad.addColorStop(
+          i / (RAINBOW_COLORS.length - 1),
+          RAINBOW_COLORS[(i + shift) % RAINBOW_COLORS.length]
+        );
+      }
+      ctx.fillStyle = grad;
     } else {
-      ctx.rotate(0.18 + Math.sin(elapsed * 2.4 + d.x * 0.06) * 0.1);
-      drawBonusGem(9.5, hex);
+      ctx.fillStyle = tierDef.hex;
+    }
+    ctx.fill();
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2.3;
+    ctx.stroke();
+
+    // Tiny glossy highlight / multiplier sparkle center
+    if (isRainbow || isGreen) {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = INK_DARK;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(2, -7.5);
+      ctx.lineTo(-4.2, 1);
+      ctx.lineTo(0.2, 1);
+      ctx.lineTo(-2, 8);
+      ctx.lineTo(4.6, -1);
+      ctx.lineTo(0.2, -1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.6)';
+      ctx.beginPath();
+      ctx.arc(-3, -3.5, r * 0.18, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.restore();
@@ -583,24 +551,41 @@ export function createRenderer(canvas, { manifest }) {
 
   function drawBoostRingAndCharacter(state) {
     const ch = state.character;
-    const sigHex = manifest.palette[ch.signatureColor]?.hex || '#0ea5e9';
+    const accentHex = ch.accentColor || '#0ea5e9';
     const cx = ch.screenX;
     const cy = ch.feetY - ch.hitboxH * 0.5;
     const isDashing = state.dashTimer > 0;
 
+    // Subtle pulsing magnetic aura ring for Onte V (Star Magnet trait)
+    if (!isDashing && ch.trait.magnetRadius > 0) {
+      const auraR = Math.min(ch.trait.magnetRadius * 0.62, 102);
+      const pulse = 1 + Math.sin(state.elapsed * 4.5) * 0.05;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = accentHex;
+      ctx.globalAlpha = 0.28;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.arc(0, 0, auraR * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
     // Dash comet ribbon behind character
     if (dashTrail.length > 1) {
-      const colors = ['#0ea5e9', '#e11d48', '#f59e0b'];
+      const colors = ['#ef4444', '#f59e0b', '#22c55e', '#3b82f6', '#a855f7'];
       colors.forEach((col, band) => {
         ctx.save();
         ctx.strokeStyle = col;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.lineWidth = 10;
-        ctx.globalAlpha = 0.5;
+        ctx.lineWidth = 8;
+        ctx.globalAlpha = 0.45;
         ctx.beginPath();
         dashTrail.forEach((pt, idx) => {
-          const yOff = (band - 1) * 14;
+          const yOff = (band - 2) * 10;
           if (idx === 0) ctx.moveTo(pt.x, pt.y + yOff);
           else ctx.lineTo(pt.x, pt.y + yOff);
         });
@@ -609,9 +594,9 @@ export function createRenderer(canvas, { manifest }) {
       });
     }
 
-    // 5-segment Boost Ring orbiting around the character
+    // Segmented Boost Ring (4 segments for Paa paa, 5 for others)
     const ringR = 54;
-    const totalSegs = 5;
+    const totalSegs = state.maxBoostSegments || 5;
     const gap = 0.18;
     const segSpan = (Math.PI * 2 - gap * totalSegs) / totalSegs;
     ctx.save();
@@ -622,16 +607,15 @@ export function createRenderer(canvas, { manifest }) {
       const filled = isDashing || i < state.boostRing;
       ctx.beginPath();
       ctx.arc(0, 0, ringR, start, end);
-      ctx.strokeStyle = filled ? sigHex : 'rgba(58, 34, 24, 0.14)';
+      ctx.strokeStyle = filled ? accentHex : 'rgba(58, 34, 24, 0.14)';
       ctx.lineWidth = filled ? (isDashing ? 8 : 6.5) : 4.5;
       ctx.lineCap = 'round';
       ctx.stroke();
     }
     if (isDashing || state.boostRing > 0) {
-      // Compact lightning badge at 12 o'clock on the Boost Ring
       ctx.save();
       ctx.translate(0, -ringR);
-      ctx.fillStyle = sigHex;
+      ctx.fillStyle = accentHex;
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
@@ -652,12 +636,11 @@ export function createRenderer(canvas, { manifest }) {
     }
     ctx.restore();
 
-    // Blink during post-bump / post-dash invulnerability grace
+    // Blink during post-dash invulnerability grace
     const blinking =
       !isDashing && ch.invulnTimer > 0 && Math.floor(ch.invulnTimer * 18) % 2 === 0;
     if (blinking) return;
 
-    // Squash, stretch, tilt, glide float & slip wobble transforms
     let scaleX = 1;
     let scaleY = 1;
     let tilt = 0;
@@ -685,7 +668,6 @@ export function createRenderer(canvas, { manifest }) {
         tilt = -0.04;
       }
     } else {
-      // Lively running hop bob
       const phase = state.elapsed * (ch.trait.speedMultiplier * 14);
       const bob = Math.abs(Math.sin(phase));
       scaleY = 0.97 + bob * 0.05;
@@ -694,14 +676,15 @@ export function createRenderer(canvas, { manifest }) {
     }
 
     const img = spriteCache.get(ch.id);
-    const drawH = 112;
-    const aspect = img && img.complete && img.naturalHeight > 0
-      ? img.naturalWidth / img.naturalHeight
-      : 0.56;
+    const drawH = ch.drawHeight || 112;
+    const aspect =
+      img && img.complete && img.naturalHeight > 0
+        ? img.naturalWidth / img.naturalHeight
+        : 0.56;
     const drawW = drawH * aspect;
+    const groundOffsetPx = drawH * (ch.groundOffsetRatio || 0);
 
     ctx.save();
-    // Soft ground contact shadow when close to ground
     if (ch.grounded) {
       ctx.fillStyle = 'rgba(58, 34, 24, 0.16)';
       ctx.beginPath();
@@ -709,15 +692,15 @@ export function createRenderer(canvas, { manifest }) {
       ctx.fill();
     }
 
-    // Pivot at character's feet so sticker hops cleanly off platforms
-    ctx.translate(cx, ch.feetY + 2);
+    // Pivot at character's feet (allowing Bella's drooping tail to extend naturally below her paws)
+    ctx.translate(cx, ch.feetY + 2 + groundOffsetPx);
     ctx.rotate(tilt);
     ctx.scale(scaleX, scaleY);
 
     if (img && img.complete && img.naturalHeight > 0) {
       ctx.drawImage(img, -drawW * 0.5, -drawH, drawW, drawH);
     } else {
-      ctx.fillStyle = sigHex;
+      ctx.fillStyle = accentHex;
       ctx.beginPath();
       ctx.roundRect(-22, -88, 44, 88, 12);
       ctx.fill();
@@ -774,9 +757,9 @@ export function createRenderer(canvas, { manifest }) {
 
     drawNotebookBackground(vw, vh, state);
     for (const p of state.platforms) drawPlatform(p, state.cameraX, vh);
-    for (const pud of state.puddles) drawPuddle(pud, state.cameraX, state.elapsed);
-    for (const s of state.stickers) drawFloatingSticker(s, state.cameraX, state.elapsed);
-    for (const d of state.doodles) drawDoodle(d, state.cameraX, state.character.signatureColor, state.elapsed);
+    for (const poo of state.poos) drawPoo(poo, state.cameraX, state.elapsed);
+    for (const sp of state.springs) drawSpring(sp, state.cameraX, state.elapsed);
+    for (const st of state.stars) drawStar(st, state.cameraX, state.elapsed);
     drawBoostRingAndCharacter(state);
     drawParticlesAndPopups();
   }

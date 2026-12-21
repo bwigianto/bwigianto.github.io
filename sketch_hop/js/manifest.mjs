@@ -1,4 +1,5 @@
-const VALID_AIR_ACTIONS = new Set(['glide', 'double-hop']);
+const VALID_AIR_ACTIONS = new Set(['glide', 'double-hop', 'triple-hop']);
+const REQUIRED_TIERS = ['red', 'blue', 'green', 'rainbow'];
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 function assertPositiveFinite(value, label) {
@@ -11,19 +12,22 @@ export function validateManifest(data) {
   if (!data || typeof data !== 'object') {
     throw new Error('Manifest must be a JSON object');
   }
-  if (!data.palette || typeof data.palette !== 'object' || Object.keys(data.palette).length === 0) {
-    throw new Error('Manifest must define a non-empty palette object');
+  if (!data.starTiers || typeof data.starTiers !== 'object') {
+    throw new Error('Manifest must define a starTiers object');
   }
-  for (const [key, entry] of Object.entries(data.palette)) {
-    if (!entry || typeof entry !== 'object') {
-      throw new Error(`Palette entry "${key}" must be an object`);
+  for (const tierKey of REQUIRED_TIERS) {
+    const tier = data.starTiers[tierKey];
+    if (!tier || typeof tier !== 'object') {
+      throw new Error(`Missing required starTier "${tierKey}"`);
     }
-    if (typeof entry.label !== 'string' || entry.label.trim() === '') {
-      throw new Error(`Palette entry "${key}" must have a non-empty label`);
+    if (typeof tier.label !== 'string' || tier.label.trim() === '') {
+      throw new Error(`starTier "${tierKey}" must have a non-empty label`);
     }
-    if (typeof entry.hex !== 'string' || !HEX_COLOR_RE.test(entry.hex)) {
-      throw new Error(`Palette entry "${key}" must have a valid #rrggbb hex color`);
+    if (typeof tier.hex !== 'string' || !HEX_COLOR_RE.test(tier.hex)) {
+      throw new Error(`starTier "${tierKey}" must have a valid #rrggbb hex color`);
     }
+    assertPositiveFinite(tier.points, `starTiers.${tierKey}.points`);
+    assertPositiveFinite(tier.boost, `starTiers.${tierKey}.boost`);
   }
 
   if (!Array.isArray(data.characters) || data.characters.length === 0) {
@@ -49,10 +53,8 @@ export function validateManifest(data) {
     if (typeof ch.sprite !== 'string' || ch.sprite.trim() === '') {
       throw new Error(`Character "${ch.id}" must have a sprite path`);
     }
-    if (typeof ch.signatureColor !== 'string' || !(ch.signatureColor in data.palette)) {
-      throw new Error(
-        `Character "${ch.id}" has unknown signatureColor "${ch.signatureColor}"`
-      );
+    if (typeof ch.accentColor !== 'string' || !HEX_COLOR_RE.test(ch.accentColor)) {
+      throw new Error(`Character "${ch.id}" must have a valid #rrggbb accentColor`);
     }
 
     const trait = ch.trait;
@@ -64,13 +66,34 @@ export function validateManifest(data) {
     }
     if (!VALID_AIR_ACTIONS.has(trait.airAction)) {
       throw new Error(
-        `Character "${ch.id}" has invalid airAction "${trait.airAction}" (expected "glide" or "double-hop")`
+        `Character "${ch.id}" has invalid airAction "${trait.airAction}" (expected "glide", "double-hop", or "triple-hop")`
       );
     }
     assertPositiveFinite(trait.jumpMultiplier, 'jumpMultiplier');
     assertPositiveFinite(trait.gravityMultiplier, 'gravityMultiplier');
     assertPositiveFinite(trait.glideGravityMultiplier, 'glideGravityMultiplier');
     assertPositiveFinite(trait.speedMultiplier, 'speedMultiplier');
+
+    if (trait.magnetRadius !== undefined) {
+      if (typeof trait.magnetRadius !== 'number' || !Number.isFinite(trait.magnetRadius) || trait.magnetRadius < 0) {
+        throw new Error(`Invalid trait field "magnetRadius" on "${ch.id}": expected non-negative number`);
+      }
+    }
+    if (trait.pooResistance !== undefined) {
+      if (
+        typeof trait.pooResistance !== 'number' ||
+        !Number.isFinite(trait.pooResistance) ||
+        trait.pooResistance <= 0 ||
+        trait.pooResistance > 1
+      ) {
+        throw new Error(`Invalid trait field "pooResistance" on "${ch.id}": expected number in (0, 1]`);
+      }
+    }
+    if (trait.boostSegments !== undefined) {
+      if (!Number.isInteger(trait.boostSegments) || trait.boostSegments < 1) {
+        throw new Error(`Invalid trait field "boostSegments" on "${ch.id}": expected integer >= 1`);
+      }
+    }
   }
 
   return data;

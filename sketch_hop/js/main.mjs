@@ -25,8 +25,6 @@ async function init() {
   const scoreEl = document.getElementById('score-display');
   const bestEl = document.getElementById('best-display');
   const boostEl = document.getElementById('boost-display');
-  const legendStarShape = document.getElementById('legend-star-shape');
-  const legendStarLabel = document.getElementById('legend-star-label');
   const activeAvatar = document.getElementById('active-avatar');
   const activeName = document.getElementById('active-name');
   const muteBtn = document.getElementById('mute-btn');
@@ -69,17 +67,18 @@ async function init() {
     muteBtn.title = muted ? 'Unmute sounds' : 'Mute sounds';
   }
 
-  function updateBoostUI(boostRing, dashTimer) {
+  function updateBoostUI(boostRing, maxSegs, dashTimer) {
     if (!boostEl) return;
     const ch = currentCharacter();
-    const hex = manifest.palette[ch.signatureColor]?.hex || '#0ea5e9';
+    const hex = ch.accentColor || '#0ea5e9';
+    const max = maxSegs || ch.trait.boostSegments || 5;
     if (dashTimer > 0) {
       boostEl.textContent = '\u26A1 DASH!';
       boostEl.style.backgroundColor = hex;
       boostEl.style.color = '#ffffff';
       boostEl.style.borderColor = '#3a2218';
     } else {
-      boostEl.textContent = `\u26A1 ${boostRing}/5`;
+      boostEl.textContent = `\u26A1 ${boostRing}/${max}`;
       boostEl.style.backgroundColor = boostRing > 0 ? `${hex}22` : '#ffffff';
       boostEl.style.color = boostRing > 0 ? hex : '#3a2218';
       boostEl.style.borderColor = boostRing > 0 ? hex : 'rgba(58, 34, 24, 0.2)';
@@ -92,44 +91,44 @@ async function init() {
     activeAvatar.alt = ch.name;
     activeName.textContent = ch.name;
     bestEl.textContent = String(overallBest);
-    updateBoostUI(sim ? sim.getState().boostRing : 0, sim ? sim.getState().dashTimer : 0);
+    const st = sim ? sim.getState() : null;
+    updateBoostUI(st ? st.boostRing : 0, st ? st.maxBoostSegments : ch.trait.boostSegments || 5, st ? st.dashTimer : 0);
   }
 
   function renderCharacterPicker() {
     const latestPrefs = loadPrefs();
     pickerGrid.innerHTML = '';
-    const tilts = ['-rotate-1', 'rotate-0', 'rotate-1'];
+    const tilts = ['-rotate-1', 'rotate-0', 'rotate-1', '-rotate-1', 'rotate-1'];
 
     manifest.characters.forEach((ch, idx) => {
-      const paletteEntry = manifest.palette[ch.signatureColor];
+      const hex = ch.accentColor;
       const isSelected = ch.id === selectedId;
       const charBest = latestPrefs.perCharacterBest[ch.id] || 0;
 
       const card = document.createElement('button');
       card.type = 'button';
       card.className = [
-        'picker-card text-left rounded-2xl p-3 sm:p-4 border-2 transition-all flex flex-col items-center gap-1.5 bg-[#fffdf7] shadow-sm',
+        'picker-card text-left rounded-2xl p-2 sm:p-2.5 border-2 transition-all flex flex-col items-center gap-1 bg-[#fffdf7] shadow-sm',
         tilts[idx % tilts.length],
         isSelected
           ? 'border-[#3a2218] ring-4 scale-[1.03] shadow-md'
           : 'border-amber-900/15 hover:border-amber-900/40',
       ].join(' ');
       if (isSelected) {
-        card.style.setProperty('--tw-ring-color', `${paletteEntry.hex}55`);
+        card.style.setProperty('--tw-ring-color', `${hex}55`);
       }
 
       card.innerHTML = `
-        <div class="w-20 h-24 sm:w-24 sm:h-28 flex items-center justify-center">
+        <div class="w-16 h-20 flex items-center justify-center">
           <img src="${ch.sprite}" alt="${ch.name}" class="max-w-full max-h-full object-contain drop-shadow-sm select-none pointer-events-none" />
         </div>
         <div class="text-center w-full">
-          <div class="font-black text-[#3a2218] text-sm sm:text-base leading-tight">${ch.name}</div>
-          ${ch.artist === 'Violet' ? '<div class="text-[10px] font-bold uppercase tracking-wider text-rose-600 mt-0.5">Art by Violet</div>' : '<div class="text-[10px] font-semibold text-amber-800/60 mt-0.5">Sketchbook Original</div>'}
-          <div class="mt-1.5 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-bold border border-black/10" style="background:${paletteEntry.hex}20; color:${paletteEntry.hex}">
-            <span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${paletteEntry.hex}"></span>
+          <div class="font-black text-[#3a2218] text-xs sm:text-sm leading-tight">${ch.name}</div>
+          <div class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-black/10" style="background:${hex}20; color:${hex}">
+            <span class="w-2 h-2 rounded-full inline-block" style="background:${hex}"></span>
             ${ch.trait.name}
           </div>
-          <div class="text-[11px] font-semibold text-slate-600 mt-1 leading-snug">${ch.trait.summary}</div>
+          <div class="text-[10px] font-semibold text-slate-600 mt-1 leading-tight">${ch.trait.summary}</div>
           <div class="text-[10px] font-bold text-amber-900/60 mt-1">Best: ${charBest}</div>
         </div>
       `;
@@ -150,18 +149,13 @@ async function init() {
     });
 
     const active = currentCharacter();
-    const activePalette = manifest.palette[active.signatureColor];
-    if (legendStarShape && activePalette) {
-      legendStarShape.setAttribute('fill', activePalette.hex);
+    if (active.trait.airAction === 'glide') {
+      controlHint.textContent = 'Tap anywhere to Jump \u00B7 Hold mid-air to Glide!';
+    } else if (active.trait.airAction === 'triple-hop') {
+      controlHint.textContent = 'Tap anywhere to Jump \u00B7 Tap up to 2\u00D7 mid-air for Triple-Hop!';
+    } else {
+      controlHint.textContent = 'Tap anywhere to Jump \u00B7 Tap mid-air for Double-Hop!';
     }
-    if (legendStarLabel && activePalette) {
-      legendStarLabel.textContent = `${activePalette.label} Stars`;
-      legendStarLabel.style.color = activePalette.hex;
-    }
-    controlHint.textContent =
-      active.trait.airAction === 'glide'
-        ? 'Tap anywhere to Jump \u00B7 Hold mid-air to Glide'
-        : 'Tap anywhere to Jump \u00B7 Tap mid-air for Double-Hop';
   }
 
   function refreshIdlePreview() {
@@ -223,19 +217,17 @@ async function init() {
     if (mode === 'playing') {
       const { state, events } = sim.step(dt);
       scoreEl.textContent = String(state.score);
-      updateBoostUI(state.boostRing, state.dashTimer);
+      updateBoostUI(state.boostRing, state.maxBoostSegments, state.dashTimer);
       for (const ev of events) audio.playEvent(ev);
       renderer.render(state, dt, events);
       if (state.status === 'gameover') {
         showGameOver(state);
       }
     } else {
-      // Gentle living sketchbook preview behind overlay
       renderer.render(sim.getState(), dt, []);
     }
   }
 
-  // Stop HUD interactions from triggering jumps
   for (const hudEl of [homeBtn, muteBtn]) {
     ['pointerdown', 'touchstart', 'mousedown'].forEach((evt) => {
       hudEl.addEventListener(evt, (e) => e.stopPropagation());
@@ -278,7 +270,6 @@ async function init() {
     refreshIdlePreview();
   });
 
-  // Zero-button one-thumb stage controls
   stageEl.addEventListener('pointerdown', (e) => {
     if (mode !== 'playing' || !sim) return;
     e.preventDefault();
@@ -292,7 +283,6 @@ async function init() {
     if (sim) sim.releaseInput();
   });
 
-  // Desktop keyboard controls mirroring touch tap & hold
   window.addEventListener('keydown', (e) => {
     if (e.code !== 'Space' && e.code !== 'ArrowUp') return;
     e.preventDefault();

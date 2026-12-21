@@ -7,20 +7,16 @@ Sketch-Hop Runner is a one-thumb side-scrolling endless jumper where hand-drawn 
 ### Characters & Movement
 
 **Character**:
-A playable hand-drawn figure defined by a **Signature Color** and a **Trait** that governs how it jumps and moves through the air.
+A playable hand-drawn family figure defined by a **Trait** that governs how it jumps, moves, attracts **Stars**, handles **Poo**, and charges its **Boost Ring**.
 _Avoid_: Avatar, hero, skin, runner
 
 **Character Picker**:
-The pre-run selection lineup where the player chooses an active **Character**, previews its **Signature Color** and **Trait**, and sees its personal best score.
+The pre-run selection lineup where the player chooses an active **Character**, previews its **Trait**, and sees its personal best score.
 _Avoid_: Locker, shop, loadout, roster screen
 
-**Signature Color**:
-The crayon hue associated with a **Character**, determining which **Doodles** charge its **Boost Ring**.
-_Avoid_: Team color, element, affinity
-
 **Trait**:
-A **Character**'s distinctive physical feel, pairing one movement modifier (such as lower gravity, higher jump, or faster scroll speed) with a mid-air action (hold-to-glide or double-tap hop).
-_Avoid_: Class, perk, ability, power-up
+A **Character**'s distinctive physical feel and ability, pairing a mid-air action (hold-to-glide, double-hop, or triple-hop) with modifiers such as jump height, fall gravity, sprint speed, **Star** magnetism, **Poo** slip resistance, or faster **Boost Ring** charging.
+_Avoid_: Class, perk, power-up
 
 ### World & Pickups
 
@@ -28,24 +24,24 @@ _Avoid_: Class, perk, ability, power-up
 A sketched ledge scrolling across the page that a **Character** runs along and lands on above the bottom gap.
 _Avoid_: Tile, floor, block, ground
 
-**Puddle**:
-A non-lethal paint or ink spill resting on a **Platform** that causes a **Character** to slip leftward toward the screen edge unless in a **Boost Dash**.
-_Avoid_: Trap, spike, mud
+**Poo**:
+A non-lethal cartoon `💩` hazard resting on a **Platform** that makes a **Character** slip leftward toward the screen edge on contact unless in a **Boost Dash**.
+_Avoid_: Puddle, oil spill, trap, spike, mud
 
-**Floating Sticker**:
-A mid-air badge hovering between **Platforms** that acts as a springy bounce pad from above, nudges a **Character** back on side contact, and shatters for bonus score during a **Boost Dash**.
-_Avoid_: Enemy, bumper, drone
+**Spring**:
+A purely helpful coiled bounce pad that launches a **Character** high toward upper **Stars** and refreshes mid-air hops/glide, with zero penalty if missed or touched from any angle.
+_Avoid_: Floating sticker, bumper, trampoline trap, enemy
 
-**Doodle**:
-A small colored sketch pickup along a run; matching the active **Character**'s **Signature Color** charges the **Boost Ring**, while non-matching colors award plain score only.
-_Avoid_: Coin, orb, gem
+**Star**:
+A value-tiered colored star pickup that helps every **Character** equally: Red (`1x`, +1 **Boost Ring** segment), Blue (`2x`, +1 segment), Green (`5x`, +2 segments), and hopping Rainbow (`10x`, instant **Boost Dash**).
+_Avoid_: Doodle, coin, orb, gem
 
 ### Boost
 
 **Boost Ring**:
-A five-segment circular meter around the active **Character** that fills without decaying as matching-color **Doodles** are collected and triggers a **Boost Dash** when full.
+A segmented circular meter around the active **Character** (usually five segments, or four for faster-charging **Traits**) that fills without decaying as **Stars** are collected and triggers a **Boost Dash** when full.
 _Avoid_: Mana bar, combo meter, energy gauge
 
 **Boost Dash**:
-A brief invincibility burst triggered by filling the **Boost Ring**, propelling the **Character** forward at double speed while magnetizing nearby **Doodles**, ignoring **Puddles**, smashing **Floating Stickers**, and depositing the **Character** onto a guaranteed landing **Platform**.
+A brief invincibility burst triggered by filling the **Boost Ring** (or catching a Rainbow **Star**), propelling the **Character** forward at double speed while magnetizing nearby **Stars**, flying safely over **Poo**, and depositing the **Character** onto a guaranteed landing **Platform**.
 _Avoid_: Fever mode, star power, sprint, shield

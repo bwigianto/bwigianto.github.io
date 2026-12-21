@@ -11,22 +11,23 @@ const HITBOX_W = 40;
 const HITBOX_H = 74;
 const SLIP_DURATION = 0.55;
 const SLIP_COOLDOWN = 0.8;
-const SLIP_DRIFT_SPEED = 165; // ~90px over 0.55s
+const SLIP_DRIFT_SPEED = 165; // ~90px over 0.55s at pooResistance=1.0
 const RECOVER_GROUND_SPEED = 45;
 const RECOVER_AIR_SPEED = 25;
-const STICKER_BOUNCE_VY = -660 * 1.12;
-const STICKER_BUMP_NUDGE = 56;
-const STICKER_INVULN = 0.8;
-const BOOST_SEGMENTS = 5;
+const SPRING_BOUNCE_VY = -860;
+const SPRING_RADIUS = 24;
 const BOOST_DURATION = 2.5;
 const BOOST_SPEED_MULT = 2.0;
 const BOOST_CRUISE_CENTER_Y = 310;
-const BOOST_MAGNET_RADIUS = 195;
+const BOOST_MAGNET_RADIUS = 210;
+const BOOST_MAGNET_SPEED = 600;
+const PASSIVE_MAGNET_SPEED = 400;
 const BOOST_POST_INVULN = 0.6;
 const BOOST_LANDING_WINDOW = 0.45;
-const DOODLE_RADIUS = 18;
-const DOODLE_COLLECT_RADIUS = 28;
-const DOODLE_SHAPES = ['star', 'swirl', 'heart'];
+const STAR_RADIUS = 20;
+const STAR_COLLECT_RADIUS = 30;
+const RAINBOW_HOP_AMP = 48;
+const RAINBOW_HOP_FREQ = 4.2;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -43,6 +44,13 @@ function mulberry32(seed) {
   };
 }
 
+function resolveMaxAirHops(trait) {
+  if (typeof trait.maxAirHops === 'number') return trait.maxAirHops;
+  if (trait.airAction === 'triple-hop') return 2;
+  if (trait.airAction === 'double-hop') return 1;
+  return 0;
+}
+
 export function createSimulation({
   manifest,
   characterId,
@@ -53,13 +61,13 @@ export function createSimulation({
   validateManifest(manifest);
   const characterDef =
     manifest.characters.find((c) => c.id === characterId) || manifest.characters[0];
-  const paletteKeys = Object.keys(manifest.palette);
-  const otherColors = paletteKeys.filter((k) => k !== characterDef.signatureColor);
   const rng = mulberry32(seed);
 
   const width = clamp(Math.round(viewport.width || 640), 420, 1000);
   const height = VIRTUAL_HEIGHT;
   const anchorX = Math.round(width * 0.28);
+  const maxBoostSegments = characterDef.trait.boostSegments || 5;
+  const maxAirHops = resolveMaxAirHops(characterDef.trait);
 
   const state = {
     status: 'playing',
@@ -71,6 +79,7 @@ export function createSimulation({
     bonusScore: 0,
     platformsCleared: 0,
     boostRing: 0,
+    maxBoostSegments,
     dashTimer: 0,
     dashLandingInjected: false,
     scrollSpeed: BASE_SPEED * 0.82 * characterDef.trait.speedMultiplier,
@@ -78,8 +87,10 @@ export function createSimulation({
     character: {
       id: characterDef.id,
       name: characterDef.name,
-      signatureColor: characterDef.signatureColor,
-      trait: { ...characterDef.trait },
+      accentColor: characterDef.accentColor,
+      groundOffsetRatio: characterDef.groundOffsetRatio || 0,
+      drawHeight: characterDef.drawHeight || 112,
+      trait: { ...characterDef.trait, maxAirHops, boostSegments: maxBoostSegments },
       anchorX,
       screenX: anchorX,
       feetY: 450,
@@ -87,7 +98,8 @@ export function createSimulation({
       grounded: true,
       coyoteTimer: COYOTE_WINDOW,
       jumpBufferTimer: 0,
-      usedDoubleHop: false,
+      airHopsUsed: 0,
+      maxAirHops,
       gliding: false,
       slipTimer: 0,
       slipCooldown: 0,
@@ -96,9 +108,9 @@ export function createSimulation({
       hitboxH: HITBOX_H,
     },
     platforms: [],
-    puddles: [],
-    stickers: [],
-    doodles: [],
+    poos: [],
+    springs: [],
+    stars: [],
   };
 
   let inputHeld = false;
@@ -106,21 +118,10 @@ export function createSimulation({
   let chunkIndex = 0;
   let autoGenerate = initialWorld === null;
   let generatedUntilX = 0;
-  let lastSlippedPuddleId = null;
+  let lastSlippedPooId = null;
 
   function nextId(prefix) {
     return `${prefix}-${idCounter++}`;
-  }
-
-  function pickDoodleColor() {
-    if (otherColors.length === 0 || rng() < 0.45) {
-      return characterDef.signatureColor;
-    }
-    return otherColors[Math.floor(rng() * otherColors.length)];
-  }
-
-  function pickDoodleShape() {
-    return DOODLE_SHAPES[Math.floor(rng() * DOODLE_SHAPES.length)];
   }
 
   function speedRampFactor(t) {
@@ -132,27 +133,42 @@ export function createSimulation({
     return BASE_SPEED * speedRampFactor(state.elapsed) * characterDef.trait.speedMultiplier;
   }
 
+  function makeStar(x, y, tier) {
+    return {
+      id: nextId('st'),
+      x: Math.round(x),
+      y: Math.round(y),
+      baseY: Math.round(y),
+      tier,
+      phase: rng() * Math.PI * 2,
+      collected: false,
+    };
+  }
+
   function spawnOpeningWorld() {
     // Generous flat starter platform spanning well ahead of the anchor
     state.platforms.push({
       id: nextId('p'),
       x: -80,
-      width: 680,
+      width: 720,
       y: 450,
       cleared: true,
     });
-    // Welcoming doodle trail on the opening runway
-    for (let i = 0; i < 3; i++) {
-      state.doodles.push({
-        id: nextId('d'),
-        x: anchorX + 190 + i * 70,
-        y: 405,
-        color: i === 1 ? characterDef.signatureColor : pickDoodleColor(),
-        shape: pickDoodleShape(),
-        collected: false,
-      });
-    }
-    generatedUntilX = 600;
+    // Welcoming Red & Blue star trail on the opening runway
+    state.stars.push(makeStar(anchorX + 185, 405, 'red'));
+    state.stars.push(makeStar(anchorX + 255, 405, 'red'));
+    state.stars.push(makeStar(anchorX + 325, 365, 'blue'));
+    // Friendly starter Spring launching right into a Green Star so players learn Springs immediately
+    state.springs.push({
+      id: nextId('sp'),
+      x: 520,
+      y: 426,
+      radius: SPRING_RADIUS,
+      cooldown: 0,
+      bounceAnim: 0,
+    });
+    state.stars.push(makeStar(605, 225, 'green'));
+    generatedUntilX = 640;
     chunkIndex = 1;
     fillHorizon();
   }
@@ -169,7 +185,7 @@ export function createSimulation({
 
     // Baseline single-jump reach safety cap (< 0.72 * horizontal reach during 1.0x jump)
     const baselineSpeed = BASE_SPEED * speedRampFactor(t);
-    const baselineAirTime = (2 * Math.abs(BASE_JUMP_VY)) / BASE_GRAVITY; // ~0.8s
+    const baselineAirTime = (2 * Math.abs(BASE_JUMP_VY)) / BASE_GRAVITY;
     const maxSafeGap = baselineSpeed * baselineAirTime * 0.7;
 
     const minGap = easyOpening ? 75 : 95 + diff * 25;
@@ -179,10 +195,10 @@ export function createSimulation({
     const maxStepUp = easyOpening ? 42 : 68;
     const maxStepDown = easyOpening ? 55 : 85;
     const deltaY = (rng() - 0.5) * 2 * Math.max(maxStepUp, maxStepDown);
-    const platY = Math.round(clamp(prev.y + clamp(deltaY, -maxStepUp, maxStepDown), 310, 495));
+    const platY = Math.round(clamp(prev.y + clamp(deltaY, -maxStepUp, maxStepDown), 320, 495));
 
-    const minW = easyOpening ? 270 : 185 - diff * 30;
-    const maxW = easyOpening ? 420 : 340;
+    const minW = easyOpening ? 270 : 195 - diff * 30;
+    const maxW = easyOpening ? 420 : 350;
     const platW = Math.round(minW + rng() * (maxW - minW));
     const platX = generatedUntilX + gap;
 
@@ -194,74 +210,74 @@ export function createSimulation({
       cleared: false,
     });
 
-    // Doodle arc across gap
-    if (rng() < 0.75) {
+    // Star arc across the gap (Red along low path, Blue at apex)
+    if (rng() < 0.85) {
       const arcCount = easyOpening ? 2 : 3;
-      const apexY = Math.min(prev.y, platY) - (58 + rng() * 28);
+      const apexY = Math.min(prev.y, platY) - (62 + rng() * 32);
       for (let i = 0; i < arcCount; i++) {
         const frac = (i + 1) / (arcCount + 1);
-        state.doodles.push({
-          id: nextId('d'),
-          x: generatedUntilX + gap * frac,
-          y: Math.round(apexY + Math.abs(frac - 0.5) * 32),
-          color: pickDoodleColor(),
-          shape: pickDoodleShape(),
-          collected: false,
-        });
+        const isApex = Math.abs(frac - 0.5) < 0.2;
+        state.stars.push(
+          makeStar(
+            generatedUntilX + gap * frac,
+            apexY + Math.abs(frac - 0.5) * 38,
+            isApex ? 'blue' : 'red'
+          )
+        );
       }
     }
 
-    // Hazards unlock gracefully after opening chunks (no hazards on chunks 0..2)
-    if (chunkIndex >= 3) {
-      // Puddle on wide platforms with jumpable margin on both sides
-      if (platW >= 245 && rng() < (easyOpening ? 0.35 : 0.55)) {
-        const puddleW = Math.round(clamp(68 + rng() * 34, 64, platW * 0.34));
-        const margin = 52;
-        const px = platX + margin + rng() * Math.max(1, platW - puddleW - margin * 2);
-        state.puddles.push({
-          id: nextId('pud'),
-          x: Math.round(px),
-          width: puddleW,
-          y: platY,
-        });
-        // Bonus doodle arc over the puddle
-        state.doodles.push({
-          id: nextId('d'),
-          x: Math.round(px + puddleW * 0.5),
-          y: platY - 92,
-          color: characterDef.signatureColor,
-          shape: 'star',
-          collected: false,
-        });
+    // Easy ground-run Red stars on wider platforms
+    if (platW >= 260 && rng() < 0.55) {
+      const count = rng() < 0.5 ? 2 : 3;
+      for (let i = 0; i < count; i++) {
+        state.stars.push(makeStar(platX + 70 + i * 52, platY - 46, 'red'));
       }
+    }
 
-      // Floating Sticker along gap or above platform
-      if (rng() < (easyOpening ? 0.35 : 0.58)) {
-        const overPlatform = rng() < 0.6;
-        const sx = overPlatform
-          ? Math.round(platX + platW * (0.35 + rng() * 0.45))
-          : Math.round(generatedUntilX + gap * 0.5);
-        const sy = overPlatform
-          ? Math.round(platY - (56 + rng() * 75))
-          : Math.round(Math.min(prev.y, platY) - (62 + rng() * 58));
-        state.stickers.push({
-          id: nextId('st'),
-          x: sx,
-          y: clamp(sy, 175, 425),
-          radius: 26,
-          shattered: false,
-        });
-        if (rng() < 0.7) {
-          state.doodles.push({
-            id: nextId('d'),
-            x: sx,
-            y: clamp(sy - 88, 96, 360),
-            color: pickDoodleColor(),
-            shape: 'star',
-            collected: false,
-          });
-        }
+    // Friendly Springs placed ahead of high-altitude Green (5x) & jumping Rainbow (10x) stars!
+    if (rng() < (easyOpening ? 0.52 : 0.62)) {
+      const springX = Math.round(platX + platW * (0.35 + rng() * 0.35));
+      const springY = platY - 24;
+      state.springs.push({
+        id: nextId('sp'),
+        x: springX,
+        y: springY,
+        radius: SPRING_RADIUS,
+        cooldown: 0,
+        bounceAnim: 0,
+      });
+
+      const highX = springX + 95;
+      const highY = clamp(platY - (185 + rng() * 45), 110, 265);
+      // Spawn a rare jumping Rainbow star (~25% of spring launches, or every 5th chunk)
+      const isRainbow = chunkIndex >= 4 && (rng() < 0.28 || chunkIndex % 6 === 0);
+      if (isRainbow) {
+        state.stars.push(makeStar(highX + 20, highY, 'rainbow'));
+      } else {
+        state.stars.push(makeStar(highX, highY, 'green'));
+        state.stars.push(makeStar(highX + 58, clamp(highY - 12, 100, 260), 'green'));
       }
+    } else if (chunkIndex >= 5 && rng() < 0.2) {
+      // Occasional high tricky Rainbow Star reachable via double/triple hop or glide
+      state.stars.push(
+        makeStar(platX + platW * 0.55, clamp(platY - 165, 115, 290), 'rainbow')
+      );
+    }
+
+    // Non-lethal Poo hazard unlocks gracefully after opening chunks (no Poo on chunks 0..2)
+    if (chunkIndex >= 3 && platW >= 245 && rng() < (easyOpening ? 0.35 : 0.58)) {
+      const pooW = 44;
+      const margin = 64;
+      const px = platX + margin + rng() * Math.max(1, platW - pooW - margin * 2);
+      state.poos.push({
+        id: nextId('poo'),
+        x: Math.round(px),
+        width: pooW,
+        y: platY,
+      });
+      // Reward hopping over Poo with a Blue Star right above it
+      state.stars.push(makeStar(px + pooW * 0.5, platY - 94, 'blue'));
     }
 
     generatedUntilX = platX + platW;
@@ -270,18 +286,18 @@ export function createSimulation({
 
   function fillHorizon() {
     if (!autoGenerate) return;
-    const horizon = state.cameraX + width + 750;
+    const horizon = state.cameraX + width + 780;
     while (generatedUntilX < horizon) {
       spawnNextChunk();
     }
   }
 
   function pruneBehindCamera() {
-    const cutoff = state.cameraX - 240;
+    const cutoff = state.cameraX - 260;
     state.platforms = state.platforms.filter((p) => p.x + p.width >= cutoff);
-    state.puddles = state.puddles.filter((p) => p.x + p.width >= cutoff);
-    state.stickers = state.stickers.filter((s) => !s.shattered && s.x + s.radius >= cutoff);
-    state.doodles = state.doodles.filter((d) => !d.collected && d.x + DOODLE_RADIUS >= cutoff);
+    state.poos = state.poos.filter((p) => p.x + p.width >= cutoff);
+    state.springs = state.springs.filter((s) => s.x + s.radius >= cutoff);
+    state.stars = state.stars.filter((s) => !s.collected && s.x + STAR_RADIUS >= cutoff);
   }
 
   function ensureDashLandingPlatform() {
@@ -291,12 +307,11 @@ export function createSimulation({
     const landW = 560;
     const landY = Math.round(clamp(Math.max(ch.feetY + 14, 410), 340, 470));
 
-    // Remove any puddles overlapping the guaranteed landing span
-    state.puddles = state.puddles.filter(
+    // Remove any Poo overlapping the guaranteed safe landing span
+    state.poos = state.poos.filter(
       (p) => p.x + p.width < landX || p.x > landX + landW
     );
 
-    // Check if an existing wide platform already safely covers this span
     const covering = state.platforms.find(
       (p) => p.x <= worldX - 50 && p.x + p.width >= worldX + 340
     );
@@ -319,10 +334,20 @@ export function createSimulation({
   }
 
   if (initialWorld) {
-    state.platforms = initialWorld.platforms.map((p) => ({ ...p }));
-    state.puddles = (initialWorld.puddles || []).map((p) => ({ ...p }));
-    state.stickers = (initialWorld.stickers || []).map((s) => ({ ...s }));
-    state.doodles = (initialWorld.doodles || []).map((d) => ({ ...d }));
+    state.platforms = (initialWorld.platforms || []).map((p) => ({ ...p }));
+    state.poos = (initialWorld.poos || []).map((p) => ({ ...p }));
+    state.springs = (initialWorld.springs || []).map((s) => ({
+      cooldown: 0,
+      bounceAnim: 0,
+      radius: SPRING_RADIUS,
+      ...s,
+    }));
+    state.stars = (initialWorld.stars || []).map((st) => ({
+      baseY: st.baseY ?? st.y,
+      phase: st.phase ?? 0,
+      collected: Boolean(st.collected),
+      ...st,
+    }));
     const lastPlat = state.platforms[state.platforms.length - 1];
     if (lastPlat) {
       state.character.feetY = lastPlat.y;
@@ -338,7 +363,7 @@ export function createSimulation({
     ch.grounded = false;
     ch.coyoteTimer = 0;
     ch.jumpBufferTimer = 0;
-    ch.usedDoubleHop = false;
+    ch.airHopsUsed = 0;
     events.push({
       type: 'jump',
       x: state.cameraX + ch.screenX,
@@ -350,8 +375,7 @@ export function createSimulation({
   function pressInput() {
     if (state.status !== 'playing') return;
     inputHeld = true;
-    const ch = state.character;
-    ch.jumpBufferTimer = JUMP_BUFFER_WINDOW;
+    state.character.jumpBufferTimer = JUMP_BUFFER_WINDOW;
   }
 
   function releaseInput() {
@@ -373,11 +397,15 @@ export function createSimulation({
     if (ch.invulnTimer > 0) ch.invulnTimer = Math.max(0, ch.invulnTimer - dt);
     if (ch.slipCooldown > 0) ch.slipCooldown = Math.max(0, ch.slipCooldown - dt);
     if (ch.jumpBufferTimer > 0) ch.jumpBufferTimer = Math.max(0, ch.jumpBufferTimer - dt);
+    for (const sp of state.springs) {
+      if (sp.cooldown > 0) sp.cooldown = Math.max(0, sp.cooldown - dt);
+      if (sp.bounceAnim > 0) sp.bounceAnim = Math.max(0, sp.bounceAnim - dt);
+    }
 
     const prevDashTimer = state.dashTimer;
     const isDashing = state.dashTimer > 0;
 
-    // Speed calculation (2x during Boost Dash)
+    // Scroll speed (2x during Boost Dash)
     const baseSpeed = currentBaseScrollSpeed();
     state.scrollSpeed = isDashing ? baseSpeed * BOOST_SPEED_MULT : baseSpeed;
     state.cameraX += state.scrollSpeed * dt;
@@ -387,16 +415,14 @@ export function createSimulation({
       state.dashTimer = Math.max(0, state.dashTimer - dt);
       ch.slipTimer = 0;
       ch.gliding = false;
-      ch.usedDoubleHop = false;
+      ch.airHopsUsed = 0;
       ch.jumpBufferTimer = 0;
       ch.grounded = false;
 
-      // Rapidly recover toward anchorX
       if (ch.screenX < ch.anchorX) {
         ch.screenX = Math.min(ch.anchorX, ch.screenX + 260 * dt);
       }
 
-      // Smoothly glide vertically to safe cruising altitude
       const targetFeetY = BOOST_CRUISE_CENTER_Y + ch.hitboxH * 0.5;
       ch.feetY += (targetFeetY - ch.feetY) * Math.min(1, dt * 8);
       ch.vy = 0;
@@ -414,26 +440,29 @@ export function createSimulation({
         events.push({ type: 'boost-end' });
       }
     } else {
-      // Slip drift vs smooth rightward recovery toward anchorX
+      // Poo slip drift (scaled by character pooResistance) vs smooth rightward recovery
       if (ch.slipTimer > 0) {
         ch.slipTimer = Math.max(0, ch.slipTimer - dt);
-        ch.screenX -= SLIP_DRIFT_SPEED * dt;
+        const resist = ch.trait.pooResistance ?? 1.0;
+        ch.screenX -= SLIP_DRIFT_SPEED * resist * dt;
       } else if (ch.screenX < ch.anchorX) {
         const recRate = ch.grounded ? RECOVER_GROUND_SPEED : RECOVER_AIR_SPEED;
         ch.screenX = Math.min(ch.anchorX, ch.screenX + recRate * dt);
       }
 
-      // Jump / coyote / double-hop processing
+      // Jump / coyote / double-hop / triple-hop processing
       const canGroundJump = ch.grounded || ch.coyoteTimer > 0;
       if (ch.jumpBufferTimer > 0) {
         if (canGroundJump) {
           triggerJump(events);
-        } else if (ch.trait.airAction === 'double-hop' && !ch.usedDoubleHop) {
-          ch.vy = BASE_JUMP_VY * ch.trait.jumpMultiplier * 0.88;
-          ch.usedDoubleHop = true;
+        } else if (ch.airHopsUsed < ch.maxAirHops) {
+          const hopScale = ch.airHopsUsed === 0 ? 0.9 : 0.86;
+          ch.vy = BASE_JUMP_VY * ch.trait.jumpMultiplier * hopScale;
+          ch.airHopsUsed++;
           ch.jumpBufferTimer = 0;
           events.push({
-            type: 'double-hop',
+            type: 'air-hop',
+            hop: ch.airHopsUsed,
             x: state.cameraX + ch.screenX,
             screenX: ch.screenX,
             y: ch.feetY,
@@ -446,8 +475,7 @@ export function createSimulation({
       if (!ch.grounded) {
         if (ch.coyoteTimer > 0) ch.coyoteTimer = Math.max(0, ch.coyoteTimer - dt);
 
-        const isGliding =
-          ch.trait.airAction === 'glide' && inputHeld && ch.vy > 0;
+        const isGliding = ch.trait.airAction === 'glide' && inputHeld && ch.vy > 0;
         ch.gliding = isGliding;
 
         const gravMult = isGliding
@@ -484,38 +512,36 @@ export function createSimulation({
         ch.vy = 0;
         if (!ch.grounded) {
           ch.grounded = true;
-          ch.usedDoubleHop = false;
+          ch.airHopsUsed = 0;
           ch.gliding = false;
         }
         ch.coyoteTimer = COYOTE_WINDOW;
 
-        // Immediately consume buffered jump on touchdown
         if (ch.jumpBufferTimer > 0) {
           triggerJump(events);
         }
       } else if (ch.grounded) {
-        // Walked off platform edge -> enter coyote window
         ch.grounded = false;
         ch.coyoteTimer = COYOTE_WINDOW;
       }
 
-      // Puddle slip check (grounded & non-dashing; each puddle triggers at most once)
+      // Poo slip check (grounded & non-dashing; each Poo pile triggers at most once)
       if (ch.grounded && ch.slipCooldown <= 0) {
-        for (const pud of state.puddles) {
-          if (pud.id === lastSlippedPuddleId) continue;
+        for (const poo of state.poos) {
+          if (poo.id === lastSlippedPooId) continue;
           if (
-            Math.abs(ch.feetY - pud.y) <= 10 &&
-            rightEdge - 8 >= pud.x &&
-            leftEdge + 8 <= pud.x + pud.width
+            Math.abs(ch.feetY - poo.y) <= 10 &&
+            rightEdge - 8 >= poo.x &&
+            leftEdge + 8 <= poo.x + poo.width
           ) {
             ch.slipTimer = SLIP_DURATION;
             ch.slipCooldown = SLIP_COOLDOWN;
-            lastSlippedPuddleId = pud.id;
+            lastSlippedPooId = poo.id;
             events.push({
-              type: 'puddle-slip',
+              type: 'poo-slip',
               x: worldX,
               screenX: ch.screenX,
-              y: pud.y,
+              y: poo.y,
             });
             break;
           }
@@ -525,8 +551,6 @@ export function createSimulation({
 
     const worldX = state.cameraX + ch.screenX;
     const centerY = ch.feetY - ch.hitboxH * 0.5;
-    const prevCenterY = centerY - ch.vy * dt;
-    const prevFeetYApprox = ch.feetY - ch.vy * dt;
 
     // Platform chunk-normalized scoring (+10 per platform cleared)
     for (const p of state.platforms) {
@@ -538,114 +562,128 @@ export function createSimulation({
       }
     }
 
-    // Floating Sticker interactions
-    for (const s of state.stickers) {
-      if (s.shattered) continue;
-      const dx = worldX - s.x;
-      const dy = centerY - s.y;
-      const hitHalfW = ch.hitboxW * 0.5 + s.radius * 0.85;
-      const hitHalfH = ch.hitboxH * 0.5 + s.radius * 0.85;
-      if (Math.abs(dx) <= hitHalfW && Math.abs(dy) <= hitHalfH) {
-        if (state.dashTimer > 0) {
-          s.shattered = true;
-          state.bonusScore += 100;
-          state.score = state.traversalScore + state.bonusScore;
-          events.push({
-            type: 'sticker-smash',
-            x: s.x,
-            screenX: s.x - state.cameraX,
-            y: s.y,
-          });
-        } else if (ch.vy >= -30 && prevFeetYApprox <= s.y - s.radius * 0.25) {
-          // Springy top bounce + refresh double-hop
-          ch.feetY = s.y - s.radius;
-          ch.vy = STICKER_BOUNCE_VY;
+    // Pure helpful Springs — launch upward from ANY contact angle, zero penalty if missed!
+    if (state.dashTimer <= 0) {
+      for (const sp of state.springs) {
+        if (sp.cooldown > 0) continue;
+        const dx = worldX - sp.x;
+        const dy = centerY - sp.y;
+        const hitHalfW = ch.hitboxW * 0.5 + sp.radius * 0.95;
+        const hitHalfH = ch.hitboxH * 0.5 + sp.radius * 0.95;
+        if (Math.abs(dx) <= hitHalfW && Math.abs(dy) <= hitHalfH) {
+          ch.vy = SPRING_BOUNCE_VY;
           ch.grounded = false;
-          ch.usedDoubleHop = false;
+          ch.airHopsUsed = 0;
           ch.gliding = false;
+          ch.coyoteTimer = 0;
+          ch.jumpBufferTimer = 0;
+          sp.cooldown = 0.35;
+          sp.bounceAnim = 0.35;
           events.push({
-            type: 'sticker-bounce',
-            x: s.x,
-            screenX: s.x - state.cameraX,
-            y: s.y,
-          });
-        } else if (ch.invulnTimer <= 0 && Math.abs(prevCenterY - s.y) <= hitHalfH + 14) {
-          // Side / bottom soft nudge + 0.8s blink immunity
-          ch.screenX -= STICKER_BUMP_NUDGE;
-          ch.invulnTimer = STICKER_INVULN;
-          events.push({
-            type: 'sticker-bump',
-            x: s.x,
-            screenX: s.x - state.cameraX,
-            y: s.y,
+            type: 'spring-bounce',
+            x: sp.x,
+            screenX: sp.x - state.cameraX,
+            y: sp.y,
           });
         }
       }
     }
 
-    // Doodle magnet (during Boost Dash) & collection
-    for (const d of state.doodles) {
-      if (d.collected) continue;
-      const dx = worldX - d.x;
-      const dy = centerY - d.y;
-      const dist = Math.hypot(dx, dy);
+    // Star hopping (Rainbow), magnet pull (Boost Dash or Onte V), and tiered collection
+    const activeMagnetRadius =
+      state.dashTimer > 0 ? BOOST_MAGNET_RADIUS : ch.trait.magnetRadius || 0;
+    const activeMagnetSpeed =
+      state.dashTimer > 0 ? BOOST_MAGNET_SPEED : PASSIVE_MAGNET_SPEED;
 
-      if (state.dashTimer > 0 && dist > 1 && dist <= BOOST_MAGNET_RADIUS) {
-        const pull = Math.min(dist, 560 * dt);
-        d.x += (dx / dist) * pull;
-        d.y += (dy / dist) * pull;
+    for (const st of state.stars) {
+      if (st.collected) continue;
+
+      if (st.tier === 'rainbow') {
+        const hopOffset = Math.abs(Math.sin(state.elapsed * RAINBOW_HOP_FREQ + (st.phase || 0))) * RAINBOW_HOP_AMP;
+        st.y = clamp((st.baseY ?? st.y) - hopOffset, 70, 440);
       }
 
-      const ndx = worldX - d.x;
-      const ndy = centerY - d.y;
-      if (Math.hypot(ndx, ndy) <= DOODLE_COLLECT_RADIUS + ch.hitboxW * 0.45) {
-        d.collected = true;
-        const isMatch = d.color === ch.signatureColor;
-        if (isMatch) {
-          state.bonusScore += 50;
-          state.score = state.traversalScore + state.bonusScore;
-          if (state.dashTimer <= 0) {
-            state.boostRing = Math.min(BOOST_SEGMENTS, state.boostRing + 1);
+      const dx = worldX - st.x;
+      const dy = centerY - st.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (activeMagnetRadius > 0 && dist > 1 && dist <= activeMagnetRadius) {
+        const pull = Math.min(dist, activeMagnetSpeed * dt);
+        const mx = (dx / dist) * pull;
+        const my = (dy / dist) * pull;
+        st.x += mx;
+        st.y += my;
+        if (st.tier === 'rainbow') st.baseY = (st.baseY ?? st.y) + my;
+      }
+
+      const ndx = worldX - st.x;
+      const ndy = centerY - st.y;
+      if (Math.hypot(ndx, ndy) <= STAR_COLLECT_RADIUS + ch.hitboxW * 0.45) {
+        st.collected = true;
+        const tierDef = manifest.starTiers[st.tier];
+        state.bonusScore += tierDef.points;
+        state.score = state.traversalScore + state.bonusScore;
+
+        if (st.tier === 'rainbow') {
+          state.boostRing = 0;
+          state.dashTimer = BOOST_DURATION;
+          state.dashLandingInjected = false;
+          ch.slipTimer = 0;
+          events.push({
+            type: 'star-collect',
+            tier: st.tier,
+            points: tierDef.points,
+            ring: state.maxBoostSegments,
+            maxRing: state.maxBoostSegments,
+            color: tierDef.hex,
+            x: st.x,
+            screenX: st.x - state.cameraX,
+            y: st.y,
+          });
+          events.push({
+            type: 'boost-dash',
+            color: ch.accentColor,
+            x: worldX,
+            screenX: ch.screenX,
+            y: centerY,
+          });
+        } else if (state.dashTimer <= 0) {
+          state.boostRing = Math.min(state.maxBoostSegments, state.boostRing + tierDef.boost);
+          events.push({
+            type: 'star-collect',
+            tier: st.tier,
+            points: tierDef.points,
+            ring: state.boostRing,
+            maxRing: state.maxBoostSegments,
+            color: tierDef.hex,
+            x: st.x,
+            screenX: st.x - state.cameraX,
+            y: st.y,
+          });
+          if (state.boostRing >= state.maxBoostSegments) {
+            state.boostRing = 0;
+            state.dashTimer = BOOST_DURATION;
+            state.dashLandingInjected = false;
+            ch.slipTimer = 0;
             events.push({
-              type: 'doodle-match',
-              ring: state.boostRing,
-              color: manifest.palette[d.color].hex,
-              x: d.x,
-              screenX: d.x - state.cameraX,
-              y: d.y,
-            });
-            if (state.boostRing >= BOOST_SEGMENTS) {
-              state.boostRing = 0;
-              state.dashTimer = BOOST_DURATION;
-              state.dashLandingInjected = false;
-              ch.slipTimer = 0;
-              events.push({
-                type: 'boost-dash',
-                color: manifest.palette[ch.signatureColor].hex,
-                x: worldX,
-                screenX: ch.screenX,
-                y: centerY,
-              });
-            }
-          } else {
-            events.push({
-              type: 'doodle-match',
-              ring: BOOST_SEGMENTS,
-              color: manifest.palette[d.color].hex,
-              x: d.x,
-              screenX: d.x - state.cameraX,
-              y: d.y,
+              type: 'boost-dash',
+              color: ch.accentColor,
+              x: worldX,
+              screenX: ch.screenX,
+              y: centerY,
             });
           }
         } else {
-          state.bonusScore += 25;
-          state.score = state.traversalScore + state.bonusScore;
           events.push({
-            type: 'doodle-off',
-            color: manifest.palette[d.color]?.hex || '#94a3b8',
-            x: d.x,
-            screenX: d.x - state.cameraX,
-            y: d.y,
+            type: 'star-collect',
+            tier: st.tier,
+            points: tierDef.points,
+            ring: state.maxBoostSegments,
+            maxRing: state.maxBoostSegments,
+            color: tierDef.hex,
+            x: st.x,
+            screenX: st.x - state.cameraX,
+            y: st.y,
           });
         }
       }

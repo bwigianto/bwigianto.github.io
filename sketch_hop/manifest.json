@@ -1,56 +1,111 @@
 {
-  "palette": {
-    "sky-blue": { "label": "Sky Blue", "hex": "#0ea5e9" },
-    "berry-rose": { "label": "Berry Rose", "hex": "#e11d48" },
-    "sunny-gold": { "label": "Sunny Gold", "hex": "#f59e0b" }
+  "starTiers": {
+    "red": { "label": "Red Star", "hex": "#ef4444", "points": 25, "boost": 1 },
+    "blue": { "label": "Blue Star", "hex": "#3b82f6", "points": 50, "boost": 1 },
+    "green": { "label": "Green Star", "hex": "#22c55e", "points": 125, "boost": 2 },
+    "rainbow": { "label": "Rainbow Star", "hex": "#a855f7", "points": 250, "boost": 5, "jumping": true }
   },
   "characters": [
     {
       "id": "uncle-bryan",
       "name": "Uncle Bryan",
       "artist": "Violet",
+      "accentColor": "#0ea5e9",
       "sprite": "sketch_hop/characters/uncle-bryan.png",
-      "signatureColor": "sky-blue",
       "trait": {
         "name": "Bouncy",
-        "summary": "Higher jumps + Double-Hop",
+        "summary": "+25% Higher Jumps · Double-Hop",
         "airAction": "double-hop",
+        "maxAirHops": 1,
         "jumpMultiplier": 1.25,
         "gravityMultiplier": 1.0,
         "glideGravityMultiplier": 1.0,
-        "speedMultiplier": 1.0
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "boostSegments": 5
       }
     },
     {
       "id": "aunt-dave",
       "name": "Aunt Dave",
       "artist": "Violet",
+      "accentColor": "#e11d48",
       "sprite": "sketch_hop/characters/aunt-dave.png",
-      "signatureColor": "berry-rose",
       "trait": {
         "name": "Floaty",
-        "summary": "Low gravity + Hold to Glide",
+        "summary": "Low Gravity · Hold to Glide",
         "airAction": "glide",
+        "maxAirHops": 0,
         "jumpMultiplier": 1.0,
         "gravityMultiplier": 0.65,
         "glideGravityMultiplier": 0.28,
-        "speedMultiplier": 1.0
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "boostSegments": 5
       }
     },
     {
-      "id": "zippy",
-      "name": "Zippy",
-      "artist": "Sketchbook Originals",
-      "sprite": "sketch_hop/characters/zippy.png",
-      "signatureColor": "sunny-gold",
+      "id": "onte-v",
+      "name": "Onte V",
+      "artist": "Violet",
+      "accentColor": "#8b5cf6",
+      "sprite": "sketch_hop/characters/onte-v.png",
       "trait": {
-        "name": "Zippy",
-        "summary": "Fast sprint + Double-Hop",
+        "name": "Star Magnet",
+        "summary": "Pulls Nearby Stars In · Double-Hop",
         "airAction": "double-hop",
+        "maxAirHops": 1,
         "jumpMultiplier": 1.05,
         "gravityMultiplier": 1.0,
         "glideGravityMultiplier": 1.0,
-        "speedMultiplier": 1.25
+        "speedMultiplier": 1.0,
+        "magnetRadius": 155,
+        "pooResistance": 1.0,
+        "boostSegments": 5
+      }
+    },
+    {
+      "id": "paa-paa",
+      "name": "Paa paa",
+      "artist": "Violet",
+      "accentColor": "#f59e0b",
+      "sprite": "sketch_hop/characters/paa-paa.png",
+      "trait": {
+        "name": "Sturdy Belly",
+        "summary": "Half Poo Slip · 4⚡ Fast Boost · Glide",
+        "airAction": "glide",
+        "maxAirHops": 0,
+        "jumpMultiplier": 1.05,
+        "gravityMultiplier": 0.85,
+        "glideGravityMultiplier": 0.36,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 0.5,
+        "boostSegments": 4
+      }
+    },
+    {
+      "id": "bella",
+      "name": "Bella",
+      "artist": "Violet",
+      "accentColor": "#14b8a6",
+      "sprite": "sketch_hop/characters/bella.png",
+      "groundOffsetRatio": 0.22,
+      "drawHeight": 94,
+      "trait": {
+        "name": "Cat Pounce",
+        "summary": "+20% Fast Sprint · Triple-Hop!",
+        "airAction": "triple-hop",
+        "maxAirHops": 2,
+        "jumpMultiplier": 1.05,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.2,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "boostSegments": 5
       }
     }
   ]

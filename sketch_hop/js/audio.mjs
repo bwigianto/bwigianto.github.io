@@ -42,36 +42,36 @@ export function createAudio(initialMuted = false) {
       case 'jump':
         tone({ type: 'triangle', f0: 290, f1: 540, duration: 0.14, gain: 0.12 });
         break;
-      case 'double-hop':
-        tone({ type: 'triangle', f0: 420, f1: 760, duration: 0.13, gain: 0.11 });
-        tone({ type: 'sine', f0: 560, f1: 920, duration: 0.1, gain: 0.06, delay: 0.03 });
-        break;
-      case 'puddle-slip':
-        tone({ type: 'sine', f0: 360, f1: 150, duration: 0.22, gain: 0.11 });
-        tone({ type: 'sine', f0: 220, f1: 310, duration: 0.11, gain: 0.07, delay: 0.1 });
-        break;
-      case 'sticker-bounce':
-        tone({ type: 'sine', f0: 240, f1: 680, duration: 0.19, gain: 0.13 });
-        tone({ type: 'triangle', f0: 480, f1: 880, duration: 0.12, gain: 0.07, delay: 0.04 });
-        break;
-      case 'sticker-bump':
-        tone({ type: 'sawtooth', f0: 190, f1: 105, duration: 0.15, gain: 0.08 });
-        break;
-      case 'sticker-smash':
-        tone({ type: 'square', f0: 520, f1: 1040, duration: 0.09, gain: 0.08 });
-        tone({ type: 'triangle', f0: 780, f1: 1320, duration: 0.14, gain: 0.1, delay: 0.04 });
-        break;
-      case 'doodle-match': {
-        const ring = event.ring || 1;
-        const scale = [523.25, 587.33, 659.25, 783.99, 1046.5];
-        const freq = scale[Math.min(scale.length - 1, Math.max(0, ring - 1))];
-        tone({ type: 'sine', f0: freq, f1: freq * 1.06, duration: 0.18, gain: 0.11 });
-        tone({ type: 'triangle', f0: freq * 1.5, f1: freq * 1.5, duration: 0.14, gain: 0.05, delay: 0.04 });
+      case 'air-hop': {
+        const pitch = event.hop >= 2 ? 1.24 : 1.0;
+        tone({ type: 'triangle', f0: 420 * pitch, f1: 760 * pitch, duration: 0.13, gain: 0.11 });
+        tone({ type: 'sine', f0: 560 * pitch, f1: 920 * pitch, duration: 0.1, gain: 0.06, delay: 0.03 });
         break;
       }
-      case 'doodle-off':
-        tone({ type: 'sine', f0: 440, f1: 520, duration: 0.1, gain: 0.07 });
+      case 'poo-slip':
+        // Silly bubbly toot / splat
+        tone({ type: 'sawtooth', f0: 160, f1: 78, duration: 0.19, gain: 0.09 });
+        tone({ type: 'sine', f0: 120, f1: 68, duration: 0.15, gain: 0.1, delay: 0.06 });
         break;
+      case 'spring-bounce':
+        tone({ type: 'sine', f0: 220, f1: 820, duration: 0.24, gain: 0.14 });
+        tone({ type: 'triangle', f0: 440, f1: 980, duration: 0.16, gain: 0.07, delay: 0.05 });
+        break;
+      case 'star-collect': {
+        if (event.tier === 'rainbow') {
+          [523.25, 659.25, 783.99, 1046.5, 1318.5].forEach((f, i) => {
+            tone({ type: 'sine', f0: f, f1: f * 1.08, duration: 0.19, gain: 0.1, delay: i * 0.035 });
+          });
+        } else if (event.tier === 'green') {
+          tone({ type: 'sine', f0: 659.25, f1: 783.99, duration: 0.15, gain: 0.11 });
+          tone({ type: 'triangle', f0: 987.77, f1: 1174.66, duration: 0.18, gain: 0.09, delay: 0.055 });
+        } else if (event.tier === 'blue') {
+          tone({ type: 'sine', f0: 587.33, f1: 659.25, duration: 0.15, gain: 0.1 });
+        } else {
+          tone({ type: 'sine', f0: 493.88, f1: 540, duration: 0.11, gain: 0.08 });
+        }
+        break;
+      }
       case 'boost-dash':
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
           tone({ type: 'triangle', f0: f, f1: f * 1.18, duration: 0.28, gain: 0.09, delay: idx * 0.045 });

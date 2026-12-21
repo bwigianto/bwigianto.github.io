@@ -17,6 +17,9 @@ function parseArgs(argv) {
     output: null,
     roi: DEFAULT_ROI,
     keepPaperColor: false,
+    flipX: false,
+    keepAllInk: false,
+    localPaper: false,
     height: DEFAULT_HEIGHT,
     generateZippy: null,
   };
@@ -35,6 +38,12 @@ function parseArgs(argv) {
       args.roi = parts;
     } else if (flag === '--keep-paper-color') {
       args.keepPaperColor = true;
+    } else if (flag === '--flip-x') {
+      args.flipX = true;
+    } else if (flag === '--keep-all-ink') {
+      args.keepAllInk = true;
+    } else if (flag === '--local-paper') {
+      args.localPaper = true;
     } else if (flag === '--height' && argv[i + 1]) {
       const h = Number(argv[++i]);
       if (!Number.isFinite(h) || h < 64 || h > 2048) {
@@ -45,7 +54,7 @@ function parseArgs(argv) {
       args.generateZippy = argv[++i];
     } else if (flag === '--help' || flag === '-h') {
       console.log(`Usage:
-  node scripts/extract-sketch-sticker.mjs --input <photo> --output <png> [--roi x0,y0,x1,y1] [--keep-paper-color] [--height 512]
+  node scripts/extract-sketch-sticker.mjs --input <photo> --output <png> [--roi x0,y0,x1,y1] [--keep-paper-color] [--flip-x] [--height 512]
   node scripts/extract-sketch-sticker.mjs --generate-zippy <png> [--height 512]`);
       process.exit(0);
     } else {
@@ -108,6 +117,53 @@ function erodeDisk(src, w, h, radius) {
     }
   }
   return dst;
+}
+
+function allComponentsMinSize(mask, w, h, minSize) {
+  const total = w * h;
+  const seen = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  const out = new Uint8Array(total);
+  let kept = 0;
+
+  for (let idx = 0; idx < total; idx++) {
+    if (!mask[idx] || seen[idx]) continue;
+    let head = 0;
+    let tail = 0;
+    queue[tail++] = idx;
+    seen[idx] = 1;
+    const comp = [];
+
+    while (head < tail) {
+      const cur = queue[head++];
+      comp.push(cur);
+      const cx = cur % w;
+      const cy = (cur / w) | 0;
+      if (cx > 0 && mask[cur - 1] && !seen[cur - 1]) {
+        seen[cur - 1] = 1;
+        queue[tail++] = cur - 1;
+      }
+      if (cx < w - 1 && mask[cur + 1] && !seen[cur + 1]) {
+        seen[cur + 1] = 1;
+        queue[tail++] = cur + 1;
+      }
+      if (cy > 0 && mask[cur - w] && !seen[cur - w]) {
+        seen[cur - w] = 1;
+        queue[tail++] = cur - w;
+      }
+      if (cy < h - 1 && mask[cur + w] && !seen[cur + w]) {
+        seen[cur + w] = 1;
+        queue[tail++] = cur + w;
+      }
+    }
+
+    if (comp.length >= minSize) {
+      for (let i = 0; i < comp.length; i++) out[comp[i]] = 1;
+      kept += comp.length;
+    }
+  }
+
+  return { mask: out, size: kept };
 }
 
 function largestComponent(mask, w, h) {
@@ -251,12 +307,14 @@ function compositeOver(dstR, dstG, dstB, dstA, srcR, srcG, srcB, srcA) {
   return [outR, outG, outB, outA];
 }
 
-async function extractSticker({ input, output, roi, keepPaperColor, height }) {
+async function extractSticker({ input, output, roi, keepPaperColor, flipX, keepAllInk, localPaper, height }) {
   const W = WORK_W;
   const H = WORK_H;
   const total = W * H;
 
-  const baseImg = sharp(input).rotate().resize(W, H, { fit: 'fill' });
+  let baseImg = sharp(input).rotate();
+  if (flipX) baseImg = baseImg.flop();
+  baseImg = baseImg.resize(W, H, { fit: 'fill' });
   const raw = await baseImg.clone().raw().toBuffer();
   const blur = await baseImg.clone().blur(24).raw().toBuffer();
 
@@ -265,29 +323,51 @@ async function extractSticker({ input, output, roi, keepPaperColor, height }) {
   const x1 = Math.ceil(roi[2] * W);
   const y1 = Math.ceil(roi[3] * H);
 
-  // 1. Build tilted paper-sheet mask inside ROI so wall, tape, and sheet borders are excluded
-  const rawPaper = new Uint8Array(total);
-  for (let y = y0; y < y1; y++) {
-    for (let x = x0; x < x1; x++) {
-      const idx = y * W + x;
-      const i = idx * 3;
-      const r = raw[i];
-      const g = raw[i + 1];
-      const b = raw[i + 2];
-      const isBlueTape = y < 0.28 * H && r < 45 && g < 92 && b - g > 18;
-      if (b - r > 28 && g - r > 12 && !isBlueTape) {
-        rawPaper[idx] = 1;
+  const safePaper = new Uint8Array(total);
+  if (localPaper) {
+    // Use local paper tint inside ROI (avoids losing strokes that touch the sheet border)
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const idx = y * W + x;
+        const i = idx * 3;
+        const isBorderTable = raw[i] > raw[i + 1] + 15 && raw[i] > raw[i + 2] + 15 && (y > 0.875 * H);
+        if (!isBorderTable && blur[i + 1] - blur[i] > 10 && blur[i + 2] - blur[i] > 8) {
+          safePaper[idx] = 1;
+        }
+      }
+    }
+  } else {
+    // 1. Detect full-image paper sheet first (supports cyan and warm-lit teal paper), fill holes, close strokes, then intersect with ROI
+    const rawPaper = new Uint8Array(total);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const idx = y * W + x;
+        const i = idx * 3;
+        const r = raw[i];
+        const g = raw[i + 1];
+        const b = raw[i + 2];
+        const isTape = r < 52 && g < 88 && b - g > 16 && (y < 0.28 * H || y > 0.85 * H);
+        if (g - r > 12 && b - r > 10 && !isTape) {
+          rawPaper[idx] = 1;
+        }
+      }
+    }
+    const { mask: sheetMask, size: sheetSize } = largestComponent(rawPaper, W, H);
+    if (sheetSize < 5000) {
+      throw new Error(`Could not detect colored paper sheet inside photo`);
+    }
+    // Close thin marker strokes before filling sheet holes so lines touching the sheet edge never leak exterior table/wall inside
+    const closedSheet = fillInterior(dilateDisk(sheetMask, W, H, 12), W, H);
+    const erodedSheet = erodeDisk(closedSheet, W, H, 13);
+    for (let y = y0; y < y1; y++) {
+      for (let x = x0; x < x1; x++) {
+        const idx = y * W + x;
+        if (erodedSheet[idx]) safePaper[idx] = 1;
       }
     }
   }
-  const { mask: sheetMask, size: sheetSize } = largestComponent(rawPaper, W, H);
-  if (sheetSize < 5000) {
-    throw new Error(`Could not detect colored paper sheet inside ROI ${roi.join(',')}`);
-  }
-  const filledSheet = fillInterior(sheetMask, W, H);
-  const safePaper = erodeDisk(filledSheet, W, H, 10);
 
-  // 2. Smooth marker ink alpha inside safePaper (captures solid filled regions like hair buns too)
+  // 2. Smooth marker ink alpha inside safePaper (captures solid filled regions and warm-lit teal paper strokes)
   const inkAlpha = new Float32Array(total);
   const inkSeed = new Uint8Array(total);
 
@@ -302,17 +382,19 @@ async function extractSticker({ input, output, roi, keepPaperColor, height }) {
     const bb = blur[i + 2];
 
     const dGB = bg - g + (bb - b);
-    const cyanDrop = bb - br - (b - r);
+    const tealDrop = bg - br - (g - r) + (bb - br - (b - r));
     const absDark =
-      b - r < 24 && g < 95 && r < 115 ? clamp((100 - g) / 35, 0, 1) : 0;
+      g < 85 && b < 90 && r < 110 && g - r < 12 ? clamp((92 - g) / 30, 0, 1) : 0;
 
-    const a = clamp(Math.max((dGB - 20) / 38, (cyanDrop - 16) / 32, absDark), 0, 1);
+    const a = clamp(Math.max((dGB - 14) / 30, (tealDrop - 16) / 32, absDark), 0, 1);
     inkAlpha[idx] = a;
-    if (a > 0.32) inkSeed[idx] = 1;
+    if (a > (keepAllInk ? 0.2 : 0.28)) inkSeed[idx] = 1;
   }
 
-  const bridged = dilateDisk(inkSeed, W, H, 10);
-  const { mask: charHull, size } = largestComponent(bridged, W, H);
+  const bridged = dilateDisk(inkSeed, W, H, 12);
+  const { mask: charHull, size } = keepAllInk
+    ? allComponentsMinSize(bridged, W, H, 1800)
+    : largestComponent(bridged, W, H);
   if (size < 1000) {
     throw new Error(`No substantial drawing found inside ROI ${roi.join(',')}`);
   }
