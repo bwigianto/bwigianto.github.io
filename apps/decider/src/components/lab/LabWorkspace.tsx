@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { BarChart3, Eye, FlaskConical, Gauge } from 'lucide-react';
+import { BarChart3, Eye, FlaskConical, Gauge, Tag } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import {
   computeUnifiedAnalytics,
@@ -8,11 +8,12 @@ import {
 import { BlindSpotCards } from './BlindSpotCards';
 import { CrossTabExplorer } from './CrossTabExplorer';
 import { EffortAndDecisionOverview } from './EffortAndDecisionOverview';
+import { TaxonomyManager } from './TaxonomyManager';
 
-type LabSubTab = 'overview' | 'blind-spots' | 'cross-tab';
+type LabSubTab = 'overview' | 'blind-spots' | 'cross-tab' | 'taxonomy';
 
 export function LabWorkspace() {
-  const { items, calibrations, workspaceId } = useDecisions();
+  const { items, calibrations, tags, workspaceId } = useDecisions();
   const [subTab, setSubTab] = useState<LabSubTab>('overview');
 
   const summary = useMemo(
@@ -41,6 +42,7 @@ export function LabWorkspace() {
       badge: insights.length > 0 ? insights.length : undefined,
     },
     { id: 'cross-tab', label: 'Cross-Tab Explorer', icon: BarChart3 },
+    { id: 'taxonomy', label: 'Taxonomy & Tags', icon: Tag },
   ];
 
   return (
@@ -104,7 +106,8 @@ export function LabWorkspace() {
       {subTab === 'blind-spots' && (
         <BlindSpotCards insights={insights} completedCount={completedTotal} />
       )}
-      {subTab === 'cross-tab' && <CrossTabExplorer items={items} />}
+      {subTab === 'cross-tab' && <CrossTabExplorer items={items} tags={tags} />}
+      {subTab === 'taxonomy' && <TaxonomyManager />}
     </div>
   );
 }

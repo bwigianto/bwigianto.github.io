@@ -10,13 +10,101 @@ export type StakeTier = 'low' | 'medium' | 'high';
 export type Reversibility = 'two-way' | 'one-way';
 export type WinnerClarity = 'clear-lean' | 'parity-tie' | 'unexplored';
 
-export type ItemCategory =
-  | 'work'
-  | 'tech-build'
-  | 'comms-commitments'
-  | 'money'
-  | 'life-admin'
-  | 'personal';
+export type TagStatus = 'pending' | 'tagged' | 'needs-review';
+
+export interface Tag {
+  id: string;
+  name: string;
+  definition: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface TagAssignment {
+  tagId: string;
+  source: 'user' | 'ai';
+  confidence?: number;
+}
+
+export function normalizeTagSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .trim()
+    .replace(/[\s_]+/g, '-')
+    .replace(/[^a-z0-9-]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .split('-')
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('-');
+}
+
+export const STARTER_TAGS: Tag[] = [
+  {
+    id: 'tag-career',
+    name: 'career',
+    definition: 'Job deliverables, workplace projects, and professional growth.',
+    active: true,
+    createdAt: '2026-01-01T00:00:01.000Z',
+  },
+  {
+    id: 'tag-comms',
+    name: 'comms',
+    definition: 'Replies, messages, meetings, and external commitments to others.',
+    active: true,
+    createdAt: '2026-01-01T00:00:02.000Z',
+  },
+  {
+    id: 'tag-finance',
+    name: 'finance',
+    definition: 'Budgets, bills, taxes, investments, and ongoing financial accounts.',
+    active: true,
+    createdAt: '2026-01-01T00:00:03.000Z',
+  },
+  {
+    id: 'tag-purchase',
+    name: 'purchase',
+    definition: 'Researching, comparing, or buying products, gear, and services.',
+    active: true,
+    createdAt: '2026-01-01T00:00:04.000Z',
+  },
+  {
+    id: 'tag-admin',
+    name: 'admin',
+    definition: 'Paperwork, legal, medical, account upkeep, and bureaucratic chores.',
+    active: true,
+    createdAt: '2026-01-01T00:00:05.000Z',
+  },
+  {
+    id: 'tag-logistics',
+    name: 'logistics',
+    definition: 'Travel, moving, scheduling, deliveries, and coordinating plans.',
+    active: true,
+    createdAt: '2026-01-01T00:00:06.000Z',
+  },
+  {
+    id: 'tag-hobbies',
+    name: 'hobbies',
+    definition: 'Ongoing skill, craft, fitness, coding, or creative pursuits.',
+    active: true,
+    createdAt: '2026-01-01T00:00:07.000Z',
+  },
+  {
+    id: 'tag-fun',
+    name: 'fun',
+    definition: 'Pure leisure, entertainment, social outings, and play.',
+    active: true,
+    createdAt: '2026-01-01T00:00:08.000Z',
+  },
+  {
+    id: 'tag-family',
+    name: 'family',
+    definition: 'Partner, kids, parents, household relationships, and shared family milestones.',
+    active: true,
+    createdAt: '2026-01-01T00:00:09.000Z',
+  },
+];
 
 export type SocialContext =
   | 'solo-private'
@@ -94,8 +182,10 @@ export interface QueueItem {
   parentTaskId?: string;           // Set when spun off as a hidden blocking decision from a dragging task
   wasUnplannedPivot?: boolean;     // True if added via Break Calibration as an unexpected Slack/urgent pivot
 
-  // Full Context Metadata (Always-visible intake)
-  category: ItemCategory;
+  // Taxonomy & Context Metadata
+  tags: TagAssignment[];
+  tagStatus: TagStatus;
+  taxonomyVersion: number;
   socialContext: SocialContext;
   bandwidth: BandwidthState;
   internalState: InternalState;
@@ -149,6 +239,8 @@ export interface TimerSettings {
 export interface WorkspaceDataBundle {
   items: QueueItem[];
   calibrations: BreakCalibrationLog[];
+  tags: Tag[];
+  taxonomyVersion: number;
   timerSettings: TimerSettings;
 }
 
@@ -217,7 +309,7 @@ export interface BlindSpotInsight {
 export type CrossTabItemFilter = 'all' | 'task' | 'decision';
 
 export type CrossTabDimension =
-  | 'category'
+  | 'tag'
   | 'socialContext'
   | 'estimateConfidence'
   | 'stakeTier'
@@ -247,15 +339,6 @@ export interface CrossTabRow {
 // ============================================================
 // Display Labels & Metadata Dictionaries
 // ============================================================
-
-export const CATEGORY_LABELS: Record<ItemCategory, string> = {
-  work: 'Work',
-  'tech-build': 'Tech & Build',
-  'comms-commitments': 'Comms & Commitments',
-  money: 'Money & Purchase',
-  'life-admin': 'Life & Admin',
-  personal: 'Personal',
-};
 
 export const SOCIAL_CONTEXT_LABELS: Record<SocialContext, string> = {
   'solo-private': 'Solo (Private)',
