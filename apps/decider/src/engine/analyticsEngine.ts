@@ -1,6 +1,5 @@
 import {
   BANDWIDTH_LABELS,
-  CATEGORY_LABELS,
   CONFIDENCE_LABELS,
   DEADLINE_LABELS,
   INTERNAL_STATE_LABELS,
@@ -17,6 +16,7 @@ import {
   type EffortMatrixPoint,
   type LuckAttribution,
   type QueueItem,
+  type Tag,
   type UnifiedAnalyticsSummary,
 } from '../types/decision';
 
@@ -370,43 +370,64 @@ export function discoverBlindSpotInsights(
   return insights;
 }
 
-function getDimensionKeyAndLabel(
+function getDimensionKeysAndLabels(
   item: QueueItem,
   dimension: CrossTabDimension,
-): { key: string; label: string } {
+  tagNameById: Map<string, string>,
+): { key: string; label: string }[] {
   switch (dimension) {
     case 'kind':
-      return {
-        key: item.kind,
-        label: item.kind === 'task' ? 'Execution Tasks' : 'Decisions',
-      };
-    case 'category':
-      return { key: item.category, label: CATEGORY_LABELS[item.category] };
+      return [
+        {
+          key: item.kind,
+          label: item.kind === 'task' ? 'Execution Tasks' : 'Decisions',
+        },
+      ];
+    case 'tag': {
+      if (item.tags.length === 0) {
+        return [{ key: 'untagged', label: 'Untagged' }];
+      }
+      const seen = new Set<string>();
+      const results: { key: string; label: string }[] = [];
+      for (const assignment of item.tags) {
+        if (seen.has(assignment.tagId)) continue;
+        seen.add(assignment.tagId);
+        results.push({
+          key: assignment.tagId,
+          label: tagNameById.get(assignment.tagId) ?? assignment.tagId.replace(/^tag-/, ''),
+        });
+      }
+      return results;
+    }
     case 'socialContext':
-      return { key: item.socialContext, label: SOCIAL_CONTEXT_LABELS[item.socialContext] };
+      return [{ key: item.socialContext, label: SOCIAL_CONTEXT_LABELS[item.socialContext] }];
     case 'estimateConfidence':
-      return {
-        key: item.estimateConfidence,
-        label: CONFIDENCE_LABELS[item.estimateConfidence].label,
-      };
+      return [
+        {
+          key: item.estimateConfidence,
+          label: CONFIDENCE_LABELS[item.estimateConfidence].label,
+        },
+      ];
     case 'stakeTier':
-      return {
-        key: item.stakeTier,
-        label:
-          item.stakeTier === 'low'
-            ? 'Low Stakes'
-            : item.stakeTier === 'medium'
-              ? 'Medium Stakes'
-              : 'High Stakes',
-      };
+      return [
+        {
+          key: item.stakeTier,
+          label:
+            item.stakeTier === 'low'
+              ? 'Low Stakes'
+              : item.stakeTier === 'medium'
+                ? 'Medium Stakes'
+                : 'High Stakes',
+        },
+      ];
     case 'internalState':
-      return { key: item.internalState, label: INTERNAL_STATE_LABELS[item.internalState] };
+      return [{ key: item.internalState, label: INTERNAL_STATE_LABELS[item.internalState] }];
     case 'bandwidth':
-      return { key: item.bandwidth, label: BANDWIDTH_LABELS[item.bandwidth] };
+      return [{ key: item.bandwidth, label: BANDWIDTH_LABELS[item.bandwidth] }];
     case 'timeOfDayBucket':
-      return { key: item.timeOfDayBucket, label: TIME_OF_DAY_LABELS[item.timeOfDayBucket] };
+      return [{ key: item.timeOfDayBucket, label: TIME_OF_DAY_LABELS[item.timeOfDayBucket] }];
     case 'deadlineReality':
-      return { key: item.deadlineReality, label: DEADLINE_LABELS[item.deadlineReality] };
+      return [{ key: item.deadlineReality, label: DEADLINE_LABELS[item.deadlineReality] }];
   }
 }
 
@@ -415,18 +436,22 @@ export function computeCrossTab(
   filter: CrossTabItemFilter,
   dimension: CrossTabDimension,
   metric: CrossTabMetric,
+  tags: Tag[] = [],
 ): CrossTabRow[] {
   const scoped = items.filter((i) => {
     if (filter !== 'all' && i.kind !== filter) return false;
     return i.status === 'completed' || i.status === 'reviewed';
   });
 
+  const tagNameById = new Map(tags.map((t) => [t.id, t.name]));
   const groups = new Map<string, { label: string; items: QueueItem[] }>();
   for (const item of scoped) {
-    const { key, label } = getDimensionKeyAndLabel(item, dimension);
-    const existing = groups.get(key);
-    if (existing) existing.items.push(item);
-    else groups.set(key, { label, items: [item] });
+    const entries = getDimensionKeysAndLabels(item, dimension, tagNameById);
+    for (const { key, label } of entries) {
+      const existing = groups.get(key);
+      if (existing) existing.items.push(item);
+      else groups.set(key, { label, items: [item] });
+    }
   }
 
   const rows: CrossTabRow[] = [];

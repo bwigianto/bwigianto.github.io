@@ -53,6 +53,7 @@ export function PulseCheckModal({
 }: PulseCheckModalProps) {
   const {
     timerSettings,
+    taxonomyVersion,
     logBreakCalibration,
     spinOffBlockingDecision,
     setCompletionTargetId,
@@ -165,7 +166,9 @@ export function PulseCheckModal({
           reversibility: 'two-way',
           options: [],
           wasUnplannedPivot: unplannedEvent === 'pivoted',
-          category: 'comms-commitments',
+          tags: [],
+          tagStatus: 'pending',
+          taxonomyVersion,
           socialContext: 'external-ask',
           bandwidth: bandwidthUpdate,
           internalState: 'external-pressure',

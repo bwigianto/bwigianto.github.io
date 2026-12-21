@@ -6,10 +6,12 @@ import type {
   CrossTabItemFilter,
   CrossTabMetric,
   QueueItem,
+  Tag,
 } from '../../types/decision';
 
 interface CrossTabExplorerProps {
   items: QueueItem[];
+  tags: Tag[];
 }
 
 const ITEM_FILTER_OPTIONS: { value: CrossTabItemFilter; label: string }[] = [
@@ -19,7 +21,7 @@ const ITEM_FILTER_OPTIONS: { value: CrossTabItemFilter; label: string }[] = [
 ];
 
 const DIMENSION_OPTIONS: { value: CrossTabDimension; label: string }[] = [
-  { value: 'category', label: 'Category' },
+  { value: 'tag', label: 'Tag' },
   { value: 'socialContext', label: 'Social Context' },
   { value: 'estimateConfidence', label: 'Estimate Confidence' },
   { value: 'stakeTier', label: 'Stake Tier' },
@@ -99,14 +101,14 @@ function getBarColorClass(value: number, metric: CrossTabMetric): string {
   }
 }
 
-export function CrossTabExplorer({ items }: CrossTabExplorerProps) {
+export function CrossTabExplorer({ items, tags }: CrossTabExplorerProps) {
   const [itemFilter, setItemFilter] = useState<CrossTabItemFilter>('all');
-  const [dimension, setDimension] = useState<CrossTabDimension>('socialContext');
+  const [dimension, setDimension] = useState<CrossTabDimension>('tag');
   const [metric, setMetric] = useState<CrossTabMetric>('effortMultiplier');
 
   const rows = useMemo(
-    () => computeCrossTab(items, itemFilter, dimension, metric),
-    [items, itemFilter, dimension, metric],
+    () => computeCrossTab(items, itemFilter, dimension, metric, tags),
+    [items, itemFilter, dimension, metric, tags],
   );
 
   const maxAbs = useMemo(() => {

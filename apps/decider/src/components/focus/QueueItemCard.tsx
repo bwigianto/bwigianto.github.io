@@ -9,10 +9,10 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
-  CATEGORY_LABELS,
   CONFIDENCE_LABELS,
   type QueueItem,
 } from '../../types/decision';
+import { ItemTagPills } from '../common/ItemTagPills';
 
 interface QueueItemCardProps {
   item: QueueItem;
@@ -92,9 +92,7 @@ export function QueueItemCard({
               {CONFIDENCE_LABELS[item.estimateConfidence].label}
             </span>
 
-            <span className="hidden rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500 sm:inline dark:bg-slate-800/70 dark:text-slate-400">
-              {CATEGORY_LABELS[item.category]}
-            </span>
+            <ItemTagPills item={item} />
 
             {item.wasUnplannedPivot && (
               <span className="rounded-md bg-purple-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-purple-700 dark:text-purple-300">

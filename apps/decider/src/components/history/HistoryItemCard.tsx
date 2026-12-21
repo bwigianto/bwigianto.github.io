@@ -10,13 +10,13 @@ import {
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import {
-  CATEGORY_LABELS,
   DRAG_CAUSE_LABELS,
   FINISH_QUALITY_LABELS,
   LUCK_LABELS,
   SOCIAL_CONTEXT_LABELS,
   type QueueItem,
 } from '../../types/decision';
+import { ItemTagPills } from '../common/ItemTagPills';
 
 interface HistoryItemCardProps {
   item: QueueItem;
@@ -116,9 +116,7 @@ export function HistoryItemCard({
               {item.stakeTier} stakes
             </span>
 
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-              {CATEGORY_LABELS[item.category]}
-            </span>
+            <ItemTagPills item={item} />
 
             <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
               {SOCIAL_CONTEXT_LABELS[item.socialContext]}

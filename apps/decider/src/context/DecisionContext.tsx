@@ -16,6 +16,8 @@ import {
   loadThemePreference,
   saveCalibrationLog,
   saveQueueItem,
+  saveTag,
+  saveTaxonomyVersion,
   saveThemePreference,
   saveTimerSettings,
 } from '../db/storage';
@@ -23,10 +25,13 @@ import { createDaveDemoDataset, createMayaDemoDataset } from '../data/demoDatase
 import { computeCheckInDueDate, getTimeOfDayBucket } from '../engine/focusEngine';
 import {
   DEFAULT_TIMER_SETTINGS,
+  STARTER_TAGS,
+  normalizeTagSlug,
   type ActiveTab,
   type BreakCalibrationLog,
   type OutcomeReview,
   type QueueItem,
+  type Tag,
   type TaskFinishQuality,
   type TimerSettings,
   type WorkspaceDataBundle,
@@ -44,6 +49,8 @@ interface DecisionContextValue {
 
   items: QueueItem[];
   calibrations: BreakCalibrationLog[];
+  tags: Tag[];
+  taxonomyVersion: number;
   timerSettings: TimerSettings;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
@@ -59,6 +66,15 @@ interface DecisionContextValue {
 
   upsertItem: (item: QueueItem) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
+  upsertTag: (input: {
+    id?: string;
+    name: string;
+    definition: string;
+    active?: boolean;
+  }) => Promise<Tag>;
+  toggleTagActive: (tagId: string) => Promise<void>;
+  assignUserTag: (itemId: string, tagId: string) => Promise<void>;
+  removeTagFromItem: (itemId: string, tagId: string) => Promise<void>;
   recordTimerWork: (
     itemId: string,
     elapsedMinutes: number,
@@ -120,10 +136,18 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const [personalData, setPersonalData] = useState<WorkspaceDataBundle>({
     items: [],
     calibrations: [],
+    tags: STARTER_TAGS.map((tag) => ({ ...tag })),
+    taxonomyVersion: 1,
     timerSettings: { ...DEFAULT_TIMER_SETTINGS },
   });
   const [daveData, setDaveData] = useState<WorkspaceDataBundle>(() => createDaveDemoDataset());
   const [mayaData, setMayaData] = useState<WorkspaceDataBundle>(() => createMayaDemoDataset());
+
+  useEffect(() => {
+    if (typeof navigator !== 'undefined') {
+      navigator.storage?.persist?.().catch(() => {});
+    }
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -214,6 +238,116 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     [selectedItemId, updateCurrentBundle, workspaceId],
   );
 
+  const upsertTag = useCallback(
+    async (input: { id?: string; name: string; definition: string; active?: boolean }) => {
+      const slug = normalizeTagSlug(input.name);
+      const definition = input.definition.trim();
+      if (!slug) {
+        throw new Error('Tag name must contain at least one letter or number.');
+      }
+      if (!definition) {
+        throw new Error('Tag definition cannot be empty.');
+      }
+
+      const existingById = input.id
+        ? currentBundle.tags.find((t) => t.id === input.id)
+        : undefined;
+      const duplicate = currentBundle.tags.find(
+        (t) => t.name === slug && t.id !== existingById?.id,
+      );
+      if (duplicate) {
+        throw new Error(`Tag "${slug}" already exists.`);
+      }
+
+      const defaultId = `tag-${slug}`;
+      const id =
+        existingById?.id ??
+        (currentBundle.tags.some((t) => t.id === defaultId)
+          ? `${defaultId}-${Date.now()}`
+          : defaultId);
+
+      const nextTag: Tag = {
+        id,
+        name: slug,
+        definition,
+        active: input.active ?? existingById?.active ?? true,
+        createdAt: existingById?.createdAt ?? new Date().toISOString(),
+      };
+      const nextVersion = currentBundle.taxonomyVersion + 1;
+
+      updateCurrentBundle((prev) => {
+        const exists = prev.tags.some((t) => t.id === nextTag.id);
+        return {
+          ...prev,
+          tags: exists
+            ? prev.tags.map((t) => (t.id === nextTag.id ? nextTag : t))
+            : [...prev.tags, nextTag],
+          taxonomyVersion: nextVersion,
+        };
+      });
+
+      if (workspaceId === 'personal') {
+        await saveTag(nextTag);
+        await saveTaxonomyVersion(nextVersion);
+      }
+
+      return nextTag;
+    },
+    [currentBundle.tags, currentBundle.taxonomyVersion, updateCurrentBundle, workspaceId],
+  );
+
+  const toggleTagActive = useCallback(
+    async (tagId: string) => {
+      const target = currentBundle.tags.find((t) => t.id === tagId);
+      if (!target) return;
+      const nextTag: Tag = { ...target, active: !target.active };
+      const nextVersion = currentBundle.taxonomyVersion + 1;
+
+      updateCurrentBundle((prev) => ({
+        ...prev,
+        tags: prev.tags.map((t) => (t.id === tagId ? nextTag : t)),
+        taxonomyVersion: nextVersion,
+      }));
+
+      if (workspaceId === 'personal') {
+        await saveTag(nextTag);
+        await saveTaxonomyVersion(nextVersion);
+      }
+    },
+    [currentBundle.tags, currentBundle.taxonomyVersion, updateCurrentBundle, workspaceId],
+  );
+
+  const assignUserTag = useCallback(
+    async (itemId: string, tagId: string) => {
+      const target = currentBundle.items.find((i) => i.id === itemId);
+      if (!target) return;
+      const exists = target.tags.some((t) => t.tagId === tagId);
+      const nextTags = exists
+        ? target.tags.map((t) => (t.tagId === tagId ? { tagId, source: 'user' as const } : t))
+        : [...target.tags, { tagId, source: 'user' as const }];
+      await upsertItem({
+        ...target,
+        tags: nextTags,
+        tagStatus: target.tagStatus === 'pending' ? 'tagged' : target.tagStatus,
+      });
+    },
+    [currentBundle.items, upsertItem],
+  );
+
+  const removeTagFromItem = useCallback(
+    async (itemId: string, tagId: string) => {
+      const target = currentBundle.items.find((i) => i.id === itemId);
+      if (!target) return;
+      const nextTags = target.tags.filter((t) => t.tagId !== tagId);
+      if (nextTags.length === target.tags.length) return;
+      await upsertItem({
+        ...target,
+        tags: nextTags,
+      });
+    },
+    [currentBundle.items, upsertItem],
+  );
+
   const recordTimerWork = useCallback(
     async (
       itemId: string,
@@ -260,7 +394,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
           .map((label, idx) => ({ id: `opt-${Date.now()}-${idx}`, label })),
         clarity: 'parity-tie',
         parentTaskId,
-        category: parent?.category ?? 'work',
+        tags: parent ? parent.tags.map((t) => ({ tagId: t.tagId, source: 'ai' })) : [],
+        tagStatus: 'pending',
+        taxonomyVersion: currentBundle.taxonomyVersion,
         socialContext: parent?.socialContext ?? 'solo-private',
         bandwidth: parent?.bandwidth ?? 'normal',
         internalState: 'fear-wrong',
@@ -461,6 +597,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     setPersonalData((prev) => ({
       items: [],
       calibrations: [],
+      tags: STARTER_TAGS.map((tag) => ({ ...tag })),
+      taxonomyVersion: 1,
       timerSettings: prev.timerSettings,
     }));
     setSelectedItemId(null);
@@ -476,6 +614,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       setActiveTab,
       items: currentBundle.items,
       calibrations: currentBundle.calibrations,
+      tags: currentBundle.tags,
+      taxonomyVersion: currentBundle.taxonomyVersion,
       timerSettings: currentBundle.timerSettings,
       theme,
       toggleTheme,
@@ -487,6 +627,10 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       setCompletionTargetId,
       upsertItem,
       removeItem,
+      upsertTag,
+      toggleTagActive,
+      assignUserTag,
+      removeTagFromItem,
       recordTimerWork,
       spinOffBlockingDecision,
       logBreakCalibration,
@@ -516,6 +660,10 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       completionTargetId,
       upsertItem,
       removeItem,
+      upsertTag,
+      toggleTagActive,
+      assignUserTag,
+      removeTagFromItem,
       recordTimerWork,
       spinOffBlockingDecision,
       logBreakCalibration,
