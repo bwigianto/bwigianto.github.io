@@ -64,7 +64,10 @@
             </div>
         </div>
 
-        <div class="flex items-center gap-4 sm:gap-6">
+        <div class="flex items-center gap-3 sm:gap-5">
+            <div id="boost-display" class="px-2.5 py-1 rounded-full text-xs font-black tabular-nums border-2 border-[#3a2218]/20 bg-white text-[#3a2218] transition-colors">
+                ⚡ 0/5
+            </div>
             <div class="text-right leading-none">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-[#3a2218]/50">Score</div>
                 <div id="score-display" class="font-black text-xl tabular-nums">0</div>
@@ -95,9 +98,53 @@
                 </div>
 
                 <!-- Character Picker Grid -->
-                <div id="character-picker" class="grid grid-cols-3 gap-2 sm:gap-3 mb-4"></div>
+                <div id="character-picker" class="grid grid-cols-3 gap-2 sm:gap-3 mb-3"></div>
 
-                <p id="control-hint" class="text-center text-xs font-bold text-[#3a2218]/75 bg-amber-50 border border-amber-900/15 rounded-xl px-3 py-2 mb-4"></p>
+                <!-- Visual 3-Icon Field Guide -->
+                <div class="grid grid-cols-3 gap-2 mb-3">
+                    <div id="legend-star-tile" class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 48 48" class="w-10 h-10" aria-hidden="true">
+                            <path id="legend-star-shape" d="M24 4 L29.8 16.5 L43.5 18.2 L33.4 27.6 L36 41.2 L24 34.4 L12 41.2 L14.6 27.6 L4.5 18.2 L18.2 16.5 Z" fill="#0ea5e9" stroke="#3a2218" stroke-width="2.6" stroke-linejoin="round"/>
+                            <path d="M25.5 16 L19.5 25 L24 25 L22 33 L29 23.5 L24.2 23.5 Z" fill="#ffffff" stroke="#3a2218" stroke-width="1.3" stroke-linejoin="round"/>
+                        </svg>
+                        <div id="legend-star-label" class="text-[11px] font-black text-[#3a2218] leading-tight">Sky Blue Stars</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">5 = Invincible Dash!<br/>(Small gems +25)</div>
+                    </div>
+
+                    <div class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 56 48" class="w-11 h-10" aria-hidden="true">
+                            <path d="M9 24 L4 30 L11 33 L10 41 L18 39 L23 45 L28 40 L33 45 L38 39 L46 41 L45 33 L52 30 L47 24 Z" fill="#4c1d95" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+                            <circle cx="22" cy="31" r="3" fill="#f8fafc"/>
+                            <circle cx="32" cy="31" r="3" fill="#f8fafc"/>
+                            <circle cx="21" cy="31.5" r="1.4" fill="#1e293b"/>
+                            <circle cx="31" cy="31.5" r="1.4" fill="#1e293b"/>
+                            <path d="M18 26.5 L25 28.5 M36 26.5 L29 28.5" stroke="#fef3c7" stroke-width="1.8" stroke-linecap="round"/>
+                            <path d="M19 23 L16 20 L22 17 L19 14 M37 23 L34 20 L40 17 L37 14" stroke="#64748b" stroke-width="2.4" fill="none" stroke-linejoin="round"/>
+                            <rect x="8" y="4" width="40" height="12" rx="6" fill="#10b981" stroke="#3a2218" stroke-width="2.2"/>
+                            <path d="M23 12 L28 7 L33 12" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <div class="text-[11px] font-black text-[#3a2218] leading-tight">Spring Bumpers</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">Bounce on TOP<br/>Spikes push back</div>
+                    </div>
+
+                    <div class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 56 48" class="w-11 h-10" aria-hidden="true">
+                            <path d="M10 21 Q15 16 20 21 Q25 26 30 21" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+                            <path d="M31 15 Q35 11 39 15 Q43 19 47 15" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+                            <ellipse cx="28" cy="34" rx="20" ry="8" fill="#1e293b" stroke="#0f172a" stroke-width="2.2"/>
+                            <ellipse cx="14" cy="33" rx="6" ry="4" fill="#1e293b"/>
+                            <ellipse cx="42" cy="35" rx="6" ry="4" fill="#1e293b"/>
+                            <circle cx="5" cy="31" r="2.2" fill="#1e293b"/>
+                            <circle cx="51" cy="32" r="2" fill="#1e293b"/>
+                            <ellipse cx="23" cy="32" rx="7" ry="2.8" fill="#475569"/>
+                            <ellipse cx="21" cy="30.8" rx="4" ry="1.2" fill="#ffffff" opacity="0.85"/>
+                        </svg>
+                        <div class="text-[11px] font-black text-[#3a2218] leading-tight">Ink Puddles</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">Slippery!<br/>Pushes toward edge</div>
+                    </div>
+                </div>
+
+                <p id="control-hint" class="text-center text-xs font-bold text-[#3a2218]/75 bg-amber-50 border border-amber-900/15 rounded-xl px-3 py-2 mb-3"></p>
 
                 <button id="start-btn" type="button" class="sketch-btn w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-black text-lg tracking-wide">
                     Tap to Hop!
@@ -1209,26 +1256,30 @@ function createRenderer(canvas, { manifest }) {
       if (ev.type === 'jump' || ev.type === 'double-hop') {
         spawnBurst(ev.screenX, ev.y - 4, '#cbd5e1', 7, 110);
       } else if (ev.type === 'puddle-slip') {
-        spawnBurst(ev.screenX, ev.y - 6, '#38bdf8', 11, 145);
-        spawnPopup(ev.screenX, ev.y - 92, 'WHOA!', '#0284c7');
+        spawnBurst(ev.screenX, ev.y - 6, '#1e293b', 9, 145);
+        spawnBurst(ev.screenX, ev.y - 6, '#64748b', 5, 115);
+        spawnPopup(ev.screenX, ev.y - 92, 'SLIP! \u2B05', '#334155');
       } else if (ev.type === 'sticker-bounce') {
-        spawnBurst(ev.screenX, ev.y - 18, '#f59e0b', 10, 175);
-        spawnPopup(ev.screenX, ev.y - 44, 'BOING!', '#d97706');
+        spawnBurst(ev.screenX, ev.y - 22, '#34d399', 12, 185);
+        spawnPopup(ev.screenX, ev.y - 48, 'BOING! \u2B06', '#059669');
       } else if (ev.type === 'sticker-bump') {
-        spawnBurst(ev.screenX, ev.y, '#fb7185', 8, 130);
+        spawnBurst(ev.screenX, ev.y, '#7e22ce', 10, 145);
+        spawnBurst(ev.screenX, ev.y, '#475569', 5, 110);
+        spawnPopup(ev.screenX, ev.y - 36, 'SPIKE! \u2B05', '#7e22ce');
       } else if (ev.type === 'sticker-smash') {
         spawnBurst(ev.screenX, ev.y, '#fbbf24', 18, 250);
         spawnBurst(ev.screenX, ev.y, '#f43f5e', 10, 210);
         spawnPopup(ev.screenX, ev.y - 26, '+100!', '#ea580c');
       } else if (ev.type === 'doodle-match') {
-        spawnBurst(ev.screenX, ev.y, ev.color || sigHex, 9, 150);
-        spawnPopup(ev.screenX, ev.y - 22, '+50', ev.color || sigHex);
+        spawnBurst(ev.screenX, ev.y, ev.color || sigHex, 10, 160);
+        const label = state.dashTimer <= 0 ? `\u26A1 ${ev.ring}/5` : '+50';
+        spawnPopup(ev.screenX, ev.y - 24, label, ev.color || sigHex);
       } else if (ev.type === 'doodle-off') {
-        spawnBurst(ev.screenX, ev.y, ev.color || '#94a3b8', 6, 115);
-        spawnPopup(ev.screenX, ev.y - 20, '+25', '#475569');
+        spawnBurst(ev.screenX, ev.y, ev.color || '#94a3b8', 5, 105);
+        spawnPopup(ev.screenX, ev.y - 18, '+25', '#64748b');
       } else if (ev.type === 'boost-dash') {
         spawnBurst(ev.screenX, ev.y, ev.color || sigHex, 24, 280);
-        spawnPopup(ev.screenX, ev.y - 64, 'BOOST DASH!', ev.color || sigHex);
+        spawnPopup(ev.screenX, ev.y - 64, '\u26A1 BOOST DASH!', ev.color || sigHex);
       }
     }
   }
@@ -1279,7 +1330,9 @@ function createRenderer(canvas, { manifest }) {
     }
   }
 
-  function drawNotebookBackground(w, h, cameraX) {
+  function drawNotebookBackground(w, h, state) {
+    const cameraX = state.cameraX;
+    const ch = state.character;
     ctx.fillStyle = PAPER_BG;
     ctx.fillRect(0, 0, w, h);
 
@@ -1339,12 +1392,40 @@ function createRenderer(canvas, { manifest }) {
       ctx.fill();
     }
 
-    // Soft dashed danger zone warning along left edge (pushed-left cue)
-    const leftGrad = ctx.createLinearGradient(0, 0, 48, 0);
-    leftGrad.addColorStop(0, 'rgba(244, 63, 94, 0.16)');
-    leftGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
-    ctx.fillStyle = leftGrad;
-    ctx.fillRect(0, 0, 48, h);
+    // Left edge danger margin — pulses prominently when character drifts leftward
+    const drifted = ch.screenX < ch.anchorX - 24;
+    if (drifted) {
+      const pulse = 0.55 + Math.sin(state.elapsed * 12) * 0.25;
+      const dangerGrad = ctx.createLinearGradient(0, 0, 54, 0);
+      dangerGrad.addColorStop(0, `rgba(225, 29, 72, ${0.42 * pulse})`);
+      dangerGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+      ctx.fillStyle = dangerGrad;
+      ctx.fillRect(0, 0, 54, h);
+
+      ctx.save();
+      ctx.strokeStyle = `rgba(225, 29, 72, ${0.8 * pulse})`;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 8]);
+      ctx.beginPath();
+      ctx.moveTo(4, 0);
+      ctx.lineTo(4, h);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.translate(22, h * 0.5);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = 'center';
+      ctx.font = '800 13px Inter, system-ui, sans-serif';
+      ctx.fillStyle = `rgba(190, 18, 60, ${0.95 * pulse})`;
+      ctx.fillText('\u25C0 EDGE', 0, 0);
+      ctx.restore();
+    } else {
+      const leftGrad = ctx.createLinearGradient(0, 0, 40, 0);
+      leftGrad.addColorStop(0, 'rgba(225, 29, 72, 0.14)');
+      leftGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
+      ctx.fillStyle = leftGrad;
+      ctx.fillRect(0, 0, 40, h);
+    }
   }
 
   function drawPlatform(p, cameraX, h) {
@@ -1408,29 +1489,56 @@ function createRenderer(canvas, { manifest }) {
   function drawPuddle(pud, cameraX, elapsed) {
     const sx = pud.x - cameraX;
     const midX = sx + pud.width * 0.5;
+    const halfW = pud.width * 0.5;
     const y = pud.y + 3;
-    const ripple = Math.sin(elapsed * 5 + pud.x * 0.05) * 1.5;
+    const ripple = Math.sin(elapsed * 5 + pud.x * 0.05) * 1.4;
 
     ctx.save();
-    // Outer ink puddle splat
-    ctx.fillStyle = '#0284c7';
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 2.5;
+    // Dark spilled India-ink blot (strictly separate from Sky Blue character signature color)
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.ellipse(midX, y + 3, pud.width * 0.5 + ripple, 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(midX, y + 3, halfW + ripple, 9.5, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Inner bright paint sheen
-    ctx.fillStyle = '#38bdf8';
+    // Organic side blot lobes
     ctx.beginPath();
-    ctx.ellipse(midX - pud.width * 0.14, y + 1, pud.width * 0.24, 4, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(midX - halfW * 0.62, y + 2, 11, 6.5, -0.15, 0, Math.PI * 2);
+    ctx.ellipse(midX + halfW * 0.58, y + 3.5, 10, 6, 0.15, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    // Tiny ink spatter droplets around the blot rim
     ctx.beginPath();
-    ctx.ellipse(midX - pud.width * 0.18, y - 1, 7, 2.2, -0.1, 0, Math.PI * 2);
+    ctx.arc(midX - halfW - 6, y + 1, 3, 0, Math.PI * 2);
+    ctx.arc(midX + halfW + 5, y + 2, 2.4, 0, Math.PI * 2);
+    ctx.arc(midX + halfW + 10, y - 1, 1.5, 0, Math.PI * 2);
     ctx.fill();
+
+    // Wet slate sheen + crisp white highlight
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.ellipse(midX - halfW * 0.16, y + 1.5, halfW * 0.34, 4.2, -0.04, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+    ctx.beginPath();
+    ctx.ellipse(midX - halfW * 0.22, y - 0.8, 7.5, 2, -0.1, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle animated wavy "slip" squiggles hovering just above the ink spill
+    ctx.strokeStyle = 'rgba(30, 41, 59, 0.58)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    const sway = Math.sin(elapsed * 6.5 + pud.x * 0.08) * 3;
+    for (const offX of [-halfW * 0.32, halfW * 0.28]) {
+      ctx.beginPath();
+      ctx.moveTo(midX + offX - 8 + sway, y - 11);
+      ctx.quadraticCurveTo(midX + offX - 2 + sway, y - 15, midX + offX + 4 + sway, y - 11);
+      ctx.quadraticCurveTo(midX + offX + 9 + sway, y - 7, midX + offX + 12 + sway, y - 11);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1442,107 +1550,201 @@ function createRenderer(canvas, { manifest }) {
 
     ctx.save();
     ctx.translate(sx, bobY);
-    ctx.rotate(Math.sin(elapsed * 2.2 + s.x * 0.03) * 0.08);
 
-    // Drop shadow
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.18)';
-    ctx.beginPath();
-    ctx.arc(3, 5, r + 5, 0, Math.PI * 2);
+    // Helper path for the spiky bottom/side bumper silhouette (angles from -0.05pi to 1.05pi)
+    const spikeCount = 7;
+    const buildSpikePath = (baseR, spikeLen) => {
+      const startAng = -0.05 * Math.PI;
+      const endAng = 1.05 * Math.PI;
+      const step = (endAng - startAng) / (spikeCount * 2);
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(startAng) * baseR, Math.sin(startAng) * baseR);
+      for (let i = 1; i < spikeCount * 2; i++) {
+        const ang = startAng + i * step;
+        const rad = i % 2 === 1 ? baseR + spikeLen : baseR * 0.96;
+        ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      }
+      ctx.lineTo(Math.cos(endAng) * baseR, Math.sin(endAng) * baseR);
+      ctx.closePath();
+    };
+
+    // 1. Soft drop shadow behind whole dual-zone sticker
+    ctx.save();
+    ctx.translate(3, 5);
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.2)';
+    buildSpikePath(r + 4, 10);
     ctx.fill();
+    ctx.beginPath();
+    ctx.roundRect(-(r + 6), -(r + 6), (r + 6) * 2, r + 14, 12);
+    ctx.fill();
+    ctx.restore();
 
-    // White die-cut sticker border
+    // 2. White die-cut paper sticker backing
     ctx.fillStyle = '#ffffff';
+    buildSpikePath(r + 4, 10);
+    ctx.fill();
     ctx.beginPath();
-    ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+    ctx.roundRect(-(r + 6), -(r + 6), (r + 6) * 2, r + 14, 12);
     ctx.fill();
 
-    // Coral/orange bumper badge
-    ctx.fillStyle = '#fb923c';
+    // 3. Bottom & sides: dark purple/charcoal spiky hazard bumper
+    ctx.fillStyle = '#4c1d95';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    buildSpikePath(r, 9.5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner darker shading semicircle on hazard base
+    ctx.fillStyle = '#3b0764';
+    ctx.beginPath();
+    ctx.arc(0, 1, r * 0.72, 0, Math.PI);
+    ctx.fill();
+
+    // Mischievous grumpy eyes facing left toward the oncoming character
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(-8, 10, 4.5, 0, Math.PI * 2);
+    ctx.arc(5, 10, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.arc(-9.5, 10.5, 2.2, 0, Math.PI * 2);
+    ctx.arc(3.5, 10.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    // Furrowed V-brows
+    ctx.strokeStyle = '#fef3c7';
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-13, 4.5);
+    ctx.lineTo(-4, 7.2);
+    ctx.moveTo(10, 4.5);
+    ctx.lineTo(1, 7.2);
+    ctx.stroke();
+
+    // 4. Metallic grey coil-spring posts connecting base to top bounce pad
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3;
+    ctx.lineJoin = 'round';
+    for (const postX of [-11, 11]) {
+      ctx.beginPath();
+      ctx.moveTo(postX, 0);
+      ctx.lineTo(postX - 3.5, -3.5);
+      ctx.lineTo(postX + 3.5, -7);
+      ctx.lineTo(postX - 3.5, -10.5);
+      ctx.lineTo(postX, -13);
+      ctx.stroke();
+    }
+
+    // 5. Top cap: bright emerald-green trampoline bounce cushion
+    const padW = r * 2.08;
+    const padH = 15;
+    const padY = -r + 2;
+    ctx.fillStyle = '#10b981';
     ctx.strokeStyle = INK_DARK;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.roundRect(-padW * 0.5, padY, padW, padH, [9, 9, 5, 5]);
     ctx.fill();
     ctx.stroke();
 
-    // Cute hand-drawn bouncy star face + upward chevron cue
-    ctx.fillStyle = '#fef3c7';
+    // Top mint highlight strip
+    ctx.fillStyle = '#a7f3d0';
     ctx.beginPath();
-    ctx.arc(0, 2, r * 0.56, 0, Math.PI * 2);
+    ctx.roundRect(-padW * 0.42, padY + 2.5, padW * 0.84, 3.8, 3);
     ctx.fill();
 
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 2.2;
-    ctx.lineCap = 'round';
-    // Eyes
-    ctx.fillStyle = INK_DARK;
-    ctx.beginPath();
-    ctx.arc(-6, 0, 2.5, 0, Math.PI * 2);
-    ctx.arc(6, 0, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    // Grin
-    ctx.beginPath();
-    ctx.arc(0, 3, 6, 0.2, Math.PI - 0.2);
-    ctx.stroke();
-
-    // Upward spring bounce chevron on top rim
+    // Bold white upward bounce arrow (⬆)
+    const arrowBounce = Math.sin(elapsed * 7 + s.x) * 1.4;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     ctx.beginPath();
-    ctx.moveTo(-7, -r + 8);
-    ctx.lineTo(0, -r + 2);
-    ctx.lineTo(7, -r + 8);
+    ctx.moveTo(-7, padY + 10.5 + arrowBounce);
+    ctx.lineTo(0, padY + 4 + arrowBounce);
+    ctx.lineTo(7, padY + 10.5 + arrowBounce);
     ctx.stroke();
 
     ctx.restore();
   }
 
-  function drawDoodleShape(shape, r, hex) {
-    ctx.fillStyle = hex;
-    ctx.strokeStyle = INK_DARK;
-    ctx.lineWidth = 2.3;
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-
-    if (shape === 'heart') {
-      ctx.beginPath();
-      ctx.moveTo(0, r * 0.85);
-      ctx.bezierCurveTo(-r * 1.15, r * 0.15, -r * 0.95, -r * 0.95, 0, -r * 0.35);
-      ctx.bezierCurveTo(r * 0.95, -r * 0.95, r * 1.15, r * 0.15, 0, r * 0.85);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    } else if (shape === 'swirl') {
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.85, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      ctx.strokeStyle = '#fffdf7';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      for (let t = 0; t < Math.PI * 3.8; t += 0.25) {
-        const sr = (t / (Math.PI * 4)) * r * 0.65;
-        const px = Math.cos(t) * sr;
-        const py = Math.sin(t) * sr;
-        if (t === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    } else {
-      // 5-point crayon star
+  function drawBoostStar(r, hex) {
+    // 5-point star path helper
+    const traceStar = (rad) => {
       ctx.beginPath();
       for (let i = 0; i < 10; i++) {
-        const rad = i % 2 === 0 ? r * 1.0 : r * 0.48;
+        const ptR = i % 2 === 0 ? rad : rad * 0.48;
         const ang = (Math.PI / 5) * i - Math.PI / 2;
-        const px = Math.cos(ang) * rad;
-        const py = Math.sin(ang) * rad;
+        const px = Math.cos(ang) * ptR;
+        const py = Math.sin(ang) * ptR;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
+    };
+
+    // Crisp white die-cut sticker halo
+    traceStar(r);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 6.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Saturated Signature Color fill + ink border
+    traceStar(r);
+    ctx.fillStyle = hex;
+    ctx.fill();
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Mini center lightning bolt (⚡) matching Boost Ring icon
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 1.4;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, -8);
+    ctx.lineTo(-4.5, 1);
+    ctx.lineTo(0.2, 1);
+    ctx.lineTo(-2, 8.5);
+    ctx.lineTo(5, -1);
+    ctx.lineTo(0.2, -1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  function drawBonusGem(r, hex) {
+    // Small tilted crayon diamond/gem (visually distinct from Boost Stars & bumpers)
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    ctx.fillStyle = hex;
+    ctx.strokeStyle = INK_DARK;
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.15);
+    ctx.lineTo(r * 0.9, 0);
+    ctx.lineTo(0, r * 1.15);
+    ctx.lineTo(-r * 0.9, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle facet highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 0.72);
+    ctx.lineTo(r * 0.35, -r * 0.08);
+    ctx.lineTo(0, r * 0.15);
+    ctx.lineTo(-r * 0.35, -r * 0.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   function drawDoodle(d, cameraX, activeColor, elapsed) {
@@ -1555,22 +1757,29 @@ function createRenderer(canvas, { manifest }) {
     ctx.save();
     ctx.translate(sx, d.y + bob);
 
-    // Matching-color halo cue so kids immediately spot their Boost Ring pickups!
     if (isMatch) {
-      const pulse = 1 + Math.sin(elapsed * 6.5 + d.x) * 0.1;
+      // Rotating sparkle rays around matching Boost Star
+      ctx.save();
+      ctx.rotate(elapsed * 1.4 + d.x * 0.02);
       ctx.strokeStyle = hex;
-      ctx.globalAlpha = 0.52;
-      ctx.lineWidth = 2.4;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.arc(0, 0, 22 * pulse, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.globalAlpha = 1;
+      ctx.lineWidth = 2.2;
+      ctx.lineCap = 'round';
+      for (let i = 0; i < 4; i++) {
+        const ang = (Math.PI / 2) * i + Math.PI / 4;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * 20, Math.sin(ang) * 20);
+        ctx.lineTo(Math.cos(ang) * 26, Math.sin(ang) * 26);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      ctx.rotate(Math.sin(elapsed * 2.8 + d.x * 0.06) * 0.12);
+      drawBoostStar(17, hex);
+    } else {
+      ctx.rotate(0.18 + Math.sin(elapsed * 2.4 + d.x * 0.06) * 0.1);
+      drawBonusGem(9.5, hex);
     }
 
-    ctx.rotate(Math.sin(elapsed * 2.8 + d.x * 0.06) * 0.14);
-    drawDoodleShape(d.shape, isMatch ? 15 : 13, hex);
     ctx.restore();
   }
 
@@ -1619,6 +1828,29 @@ function createRenderer(canvas, { manifest }) {
       ctx.lineWidth = filled ? (isDashing ? 8 : 6.5) : 4.5;
       ctx.lineCap = 'round';
       ctx.stroke();
+    }
+    if (isDashing || state.boostRing > 0) {
+      // Compact lightning badge at 12 o'clock on the Boost Ring
+      ctx.save();
+      ctx.translate(0, -ringR);
+      ctx.fillStyle = sigHex;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(1.5, -5.5);
+      ctx.lineTo(-3.5, 0.8);
+      ctx.lineTo(0, 0.8);
+      ctx.lineTo(-1.5, 5.5);
+      ctx.lineTo(3.5, -0.8);
+      ctx.lineTo(0, -0.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
 
@@ -1742,7 +1974,7 @@ function createRenderer(canvas, { manifest }) {
 
     ctx.setTransform(targetW / vw, 0, 0, targetH / vh, 0, 0);
 
-    drawNotebookBackground(vw, vh, state.cameraX);
+    drawNotebookBackground(vw, vh, state);
     for (const p of state.platforms) drawPlatform(p, state.cameraX, vh);
     for (const pud of state.puddles) drawPuddle(pud, state.cameraX, state.elapsed);
     for (const s of state.stickers) drawFloatingSticker(s, state.cameraX, state.elapsed);
@@ -1786,6 +2018,9 @@ async function init() {
   const controlHint = document.getElementById('control-hint');
   const scoreEl = document.getElementById('score-display');
   const bestEl = document.getElementById('best-display');
+  const boostEl = document.getElementById('boost-display');
+  const legendStarShape = document.getElementById('legend-star-shape');
+  const legendStarLabel = document.getElementById('legend-star-label');
   const activeAvatar = document.getElementById('active-avatar');
   const activeName = document.getElementById('active-name');
   const muteBtn = document.getElementById('mute-btn');
@@ -1828,12 +2063,30 @@ async function init() {
     muteBtn.title = muted ? 'Unmute sounds' : 'Mute sounds';
   }
 
+  function updateBoostUI(boostRing, dashTimer) {
+    if (!boostEl) return;
+    const ch = currentCharacter();
+    const hex = manifest.palette[ch.signatureColor]?.hex || '#0ea5e9';
+    if (dashTimer > 0) {
+      boostEl.textContent = '\u26A1 DASH!';
+      boostEl.style.backgroundColor = hex;
+      boostEl.style.color = '#ffffff';
+      boostEl.style.borderColor = '#3a2218';
+    } else {
+      boostEl.textContent = `\u26A1 ${boostRing}/5`;
+      boostEl.style.backgroundColor = boostRing > 0 ? `${hex}22` : '#ffffff';
+      boostEl.style.color = boostRing > 0 ? hex : '#3a2218';
+      boostEl.style.borderColor = boostRing > 0 ? hex : 'rgba(58, 34, 24, 0.2)';
+    }
+  }
+
   function updateHudHeader() {
     const ch = currentCharacter();
     activeAvatar.src = ch.sprite;
     activeAvatar.alt = ch.name;
     activeName.textContent = ch.name;
     bestEl.textContent = String(overallBest);
+    updateBoostUI(sim ? sim.getState().boostRing : 0, sim ? sim.getState().dashTimer : 0);
   }
 
   function renderCharacterPicker() {
@@ -1891,10 +2144,18 @@ async function init() {
     });
 
     const active = currentCharacter();
+    const activePalette = manifest.palette[active.signatureColor];
+    if (legendStarShape && activePalette) {
+      legendStarShape.setAttribute('fill', activePalette.hex);
+    }
+    if (legendStarLabel && activePalette) {
+      legendStarLabel.textContent = `${activePalette.label} Stars`;
+      legendStarLabel.style.color = activePalette.hex;
+    }
     controlHint.textContent =
       active.trait.airAction === 'glide'
-        ? `Tap anywhere to jump · Hold to glide · Collect ${manifest.palette[active.signatureColor].label} doodles to Dash!`
-        : `Tap anywhere to jump · Tap again mid-air for Double-Hop · Collect ${manifest.palette[active.signatureColor].label} doodles to Dash!`;
+        ? 'Tap anywhere to Jump \u00B7 Hold mid-air to Glide'
+        : 'Tap anywhere to Jump \u00B7 Tap mid-air for Double-Hop';
   }
 
   function refreshIdlePreview() {
@@ -1956,6 +2217,7 @@ async function init() {
     if (mode === 'playing') {
       const { state, events } = sim.step(dt);
       scoreEl.textContent = String(state.score);
+      updateBoostUI(state.boostRing, state.dashTimer);
       for (const ev of events) audio.playEvent(ev);
       renderer.render(state, dt, events);
       if (state.status === 'gameover') {

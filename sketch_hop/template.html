@@ -64,7 +64,10 @@
             </div>
         </div>
 
-        <div class="flex items-center gap-4 sm:gap-6">
+        <div class="flex items-center gap-3 sm:gap-5">
+            <div id="boost-display" class="px-2.5 py-1 rounded-full text-xs font-black tabular-nums border-2 border-[#3a2218]/20 bg-white text-[#3a2218] transition-colors">
+                ⚡ 0/5
+            </div>
             <div class="text-right leading-none">
                 <div class="text-[10px] font-bold uppercase tracking-wider text-[#3a2218]/50">Score</div>
                 <div id="score-display" class="font-black text-xl tabular-nums">0</div>
@@ -95,9 +98,53 @@
                 </div>
 
                 <!-- Character Picker Grid -->
-                <div id="character-picker" class="grid grid-cols-3 gap-2 sm:gap-3 mb-4"></div>
+                <div id="character-picker" class="grid grid-cols-3 gap-2 sm:gap-3 mb-3"></div>
 
-                <p id="control-hint" class="text-center text-xs font-bold text-[#3a2218]/75 bg-amber-50 border border-amber-900/15 rounded-xl px-3 py-2 mb-4"></p>
+                <!-- Visual 3-Icon Field Guide -->
+                <div class="grid grid-cols-3 gap-2 mb-3">
+                    <div id="legend-star-tile" class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 48 48" class="w-10 h-10" aria-hidden="true">
+                            <path id="legend-star-shape" d="M24 4 L29.8 16.5 L43.5 18.2 L33.4 27.6 L36 41.2 L24 34.4 L12 41.2 L14.6 27.6 L4.5 18.2 L18.2 16.5 Z" fill="#0ea5e9" stroke="#3a2218" stroke-width="2.6" stroke-linejoin="round"/>
+                            <path d="M25.5 16 L19.5 25 L24 25 L22 33 L29 23.5 L24.2 23.5 Z" fill="#ffffff" stroke="#3a2218" stroke-width="1.3" stroke-linejoin="round"/>
+                        </svg>
+                        <div id="legend-star-label" class="text-[11px] font-black text-[#3a2218] leading-tight">Sky Blue Stars</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">5 = Invincible Dash!<br/>(Small gems +25)</div>
+                    </div>
+
+                    <div class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 56 48" class="w-11 h-10" aria-hidden="true">
+                            <path d="M9 24 L4 30 L11 33 L10 41 L18 39 L23 45 L28 40 L33 45 L38 39 L46 41 L45 33 L52 30 L47 24 Z" fill="#4c1d95" stroke="#1e293b" stroke-width="2.2" stroke-linejoin="round"/>
+                            <circle cx="22" cy="31" r="3" fill="#f8fafc"/>
+                            <circle cx="32" cy="31" r="3" fill="#f8fafc"/>
+                            <circle cx="21" cy="31.5" r="1.4" fill="#1e293b"/>
+                            <circle cx="31" cy="31.5" r="1.4" fill="#1e293b"/>
+                            <path d="M18 26.5 L25 28.5 M36 26.5 L29 28.5" stroke="#fef3c7" stroke-width="1.8" stroke-linecap="round"/>
+                            <path d="M19 23 L16 20 L22 17 L19 14 M37 23 L34 20 L40 17 L37 14" stroke="#64748b" stroke-width="2.4" fill="none" stroke-linejoin="round"/>
+                            <rect x="8" y="4" width="40" height="12" rx="6" fill="#10b981" stroke="#3a2218" stroke-width="2.2"/>
+                            <path d="M23 12 L28 7 L33 12" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <div class="text-[11px] font-black text-[#3a2218] leading-tight">Spring Bumpers</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">Bounce on TOP<br/>Spikes push back</div>
+                    </div>
+
+                    <div class="rounded-xl bg-white border-2 border-[#3a2218]/15 p-2 text-center flex flex-col items-center justify-start gap-1">
+                        <svg viewBox="0 0 56 48" class="w-11 h-10" aria-hidden="true">
+                            <path d="M10 21 Q15 16 20 21 Q25 26 30 21" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+                            <path d="M31 15 Q35 11 39 15 Q43 19 47 15" fill="none" stroke="#334155" stroke-width="2.2" stroke-linecap="round" opacity="0.65"/>
+                            <ellipse cx="28" cy="34" rx="20" ry="8" fill="#1e293b" stroke="#0f172a" stroke-width="2.2"/>
+                            <ellipse cx="14" cy="33" rx="6" ry="4" fill="#1e293b"/>
+                            <ellipse cx="42" cy="35" rx="6" ry="4" fill="#1e293b"/>
+                            <circle cx="5" cy="31" r="2.2" fill="#1e293b"/>
+                            <circle cx="51" cy="32" r="2" fill="#1e293b"/>
+                            <ellipse cx="23" cy="32" rx="7" ry="2.8" fill="#475569"/>
+                            <ellipse cx="21" cy="30.8" rx="4" ry="1.2" fill="#ffffff" opacity="0.85"/>
+                        </svg>
+                        <div class="text-[11px] font-black text-[#3a2218] leading-tight">Ink Puddles</div>
+                        <div class="text-[10px] font-semibold text-slate-600 leading-tight">Slippery!<br/>Pushes toward edge</div>
+                    </div>
+                </div>
+
+                <p id="control-hint" class="text-center text-xs font-bold text-[#3a2218]/75 bg-amber-50 border border-amber-900/15 rounded-xl px-3 py-2 mb-3"></p>
 
                 <button id="start-btn" type="button" class="sketch-btn w-full py-3.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-white font-black text-lg tracking-wide">
                     Tap to Hop!

@@ -24,6 +24,9 @@ async function init() {
   const controlHint = document.getElementById('control-hint');
   const scoreEl = document.getElementById('score-display');
   const bestEl = document.getElementById('best-display');
+  const boostEl = document.getElementById('boost-display');
+  const legendStarShape = document.getElementById('legend-star-shape');
+  const legendStarLabel = document.getElementById('legend-star-label');
   const activeAvatar = document.getElementById('active-avatar');
   const activeName = document.getElementById('active-name');
   const muteBtn = document.getElementById('mute-btn');
@@ -66,12 +69,30 @@ async function init() {
     muteBtn.title = muted ? 'Unmute sounds' : 'Mute sounds';
   }
 
+  function updateBoostUI(boostRing, dashTimer) {
+    if (!boostEl) return;
+    const ch = currentCharacter();
+    const hex = manifest.palette[ch.signatureColor]?.hex || '#0ea5e9';
+    if (dashTimer > 0) {
+      boostEl.textContent = '\u26A1 DASH!';
+      boostEl.style.backgroundColor = hex;
+      boostEl.style.color = '#ffffff';
+      boostEl.style.borderColor = '#3a2218';
+    } else {
+      boostEl.textContent = `\u26A1 ${boostRing}/5`;
+      boostEl.style.backgroundColor = boostRing > 0 ? `${hex}22` : '#ffffff';
+      boostEl.style.color = boostRing > 0 ? hex : '#3a2218';
+      boostEl.style.borderColor = boostRing > 0 ? hex : 'rgba(58, 34, 24, 0.2)';
+    }
+  }
+
   function updateHudHeader() {
     const ch = currentCharacter();
     activeAvatar.src = ch.sprite;
     activeAvatar.alt = ch.name;
     activeName.textContent = ch.name;
     bestEl.textContent = String(overallBest);
+    updateBoostUI(sim ? sim.getState().boostRing : 0, sim ? sim.getState().dashTimer : 0);
   }
 
   function renderCharacterPicker() {
@@ -129,10 +150,18 @@ async function init() {
     });
 
     const active = currentCharacter();
+    const activePalette = manifest.palette[active.signatureColor];
+    if (legendStarShape && activePalette) {
+      legendStarShape.setAttribute('fill', activePalette.hex);
+    }
+    if (legendStarLabel && activePalette) {
+      legendStarLabel.textContent = `${activePalette.label} Stars`;
+      legendStarLabel.style.color = activePalette.hex;
+    }
     controlHint.textContent =
       active.trait.airAction === 'glide'
-        ? `Tap anywhere to jump · Hold to glide · Collect ${manifest.palette[active.signatureColor].label} doodles to Dash!`
-        : `Tap anywhere to jump · Tap again mid-air for Double-Hop · Collect ${manifest.palette[active.signatureColor].label} doodles to Dash!`;
+        ? 'Tap anywhere to Jump \u00B7 Hold mid-air to Glide'
+        : 'Tap anywhere to Jump \u00B7 Tap mid-air for Double-Hop';
   }
 
   function refreshIdlePreview() {
@@ -194,6 +223,7 @@ async function init() {
     if (mode === 'playing') {
       const { state, events } = sim.step(dt);
       scoreEl.textContent = String(state.score);
+      updateBoostUI(state.boostRing, state.dashTimer);
       for (const ev of events) audio.playEvent(ev);
       renderer.render(state, dt, events);
       if (state.status === 'gameover') {
