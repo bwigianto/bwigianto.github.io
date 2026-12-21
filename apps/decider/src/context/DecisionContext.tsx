@@ -16,17 +16,23 @@ import {
   loadAllEmbeddings,
   loadLlmConfig,
   loadPersonalWorkspaceData,
+  loadTagProposals,
   loadThemePreference,
   saveCalibrationLog,
   saveEmbedding,
   saveLlmConfig,
   saveQueueItem,
   saveTag,
+  saveTagProposals,
   saveTaxonomyVersion,
   saveThemePreference,
   saveTimerSettings,
 } from '../db/storage';
-import { processPendingAutoTags } from '../intelligence/autoTagger';
+import {
+  approveTagProposalAndBackfill,
+  discoverTagProposals,
+  processPendingAutoTags,
+} from '../intelligence/autoTagger';
 import { embedderClient, type EmbedderStatus } from '../intelligence/embedderClient';
 import { DEFAULT_LLM_CONFIG, geminiProvider, type LlmConfig } from '../intelligence/llm';
 import {
@@ -45,6 +51,7 @@ import {
   type OutcomeReview,
   type QueueItem,
   type Tag,
+  type TagProposal,
   type TaskFinishQuality,
   type TimerSettings,
   type WorkspaceDataBundle,
@@ -64,6 +71,9 @@ interface DecisionContextValue {
   calibrations: BreakCalibrationLog[];
   tags: Tag[];
   taxonomyVersion: number;
+  tagProposals: TagProposal[];
+  pendingTagProposals: TagProposal[];
+  isCheckingProposals: boolean;
   timerSettings: TimerSettings;
   llmConfig: LlmConfig;
   hasLlmKey: boolean;
@@ -133,6 +143,13 @@ interface DecisionContextValue {
   submitOutcomeReview: (id: string, review: OutcomeReview) => Promise<void>;
   updateTimerSettings: (settings: TimerSettings) => Promise<void>;
   updateLlmConfig: (config: LlmConfig) => Promise<void>;
+  discoverNewTagsNow: () => Promise<{ createdCount: number; message: string }>;
+  approveTagProposal: (
+    proposalId: string,
+    name: string,
+    definition: string,
+  ) => Promise<{ matchedCount: number; message: string }>;
+  dismissTagProposal: (proposalId: string) => Promise<void>;
 
   exportJson: () => Promise<string>;
   importJson: (jsonString: string) => Promise<void>;
@@ -169,6 +186,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     totalCount: 0,
   });
   const [llmConfig, setLlmConfig] = useState<LlmConfig>({ ...DEFAULT_LLM_CONFIG });
+  const [tagProposals, setTagProposals] = useState<TagProposal[]>([]);
+  const [isCheckingProposals, setIsCheckingProposals] = useState(false);
   const [activeTaggingItemIds, setActiveTaggingItemIds] = useState<string[]>([]);
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
@@ -180,6 +199,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const autoTagRerunRequestedRef = useRef(false);
   const autoTagRunKeysRef = useRef<Set<string>>(new Set());
   const autoTagRunConfigKeyRef = useRef('');
+  const proposalDiscoveryRunningRef = useRef(false);
 
   const personalItemsRef = useRef<QueueItem[]>(personalData.items);
   personalItemsRef.current = personalData.items;
@@ -191,6 +211,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   personalTagsRef.current = personalData.tags;
   const personalTaxonomyVersionRef = useRef<number>(personalData.taxonomyVersion);
   personalTaxonomyVersionRef.current = personalData.taxonomyVersion;
+  const tagProposalsRef = useRef<TagProposal[]>(tagProposals);
+  tagProposalsRef.current = tagProposals;
   const llmConfigRef = useRef<LlmConfig>(llmConfig);
   llmConfigRef.current = llmConfig;
   const isOnlineRef = useRef<boolean>(isOnline);
@@ -346,6 +368,60 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const persistTagProposals = useCallback(async (next: TagProposal[]) => {
+    tagProposalsRef.current = next;
+    if (mountedRef.current) {
+      setTagProposals(next);
+    }
+    await saveTagProposals(next);
+  }, []);
+
+  const runProposalDiscovery = useCallback(
+    async (manualTrigger: boolean): Promise<{ createdCount: number; message: string }> => {
+      if (proposalDiscoveryRunningRef.current) {
+        return {
+          createdCount: 0,
+          message: 'Already checking for new tag proposals…',
+        };
+      }
+
+      proposalDiscoveryRunningRef.current = true;
+      if (mountedRef.current) {
+        setIsCheckingProposals(true);
+      }
+
+      try {
+        const result = await discoverTagProposals({
+          items: personalItemsRef.current,
+          tags: personalTagsRef.current,
+          existingProposals: tagProposalsRef.current,
+          llmConfig: llmConfigRef.current,
+          embedder: embedderClient,
+          llmProvider: geminiProvider,
+          loadEmbeddings: loadAllEmbeddings,
+          saveEmbedding,
+          saveProposals: persistTagProposals,
+          isOnline:
+            typeof navigator === 'undefined'
+              ? isOnlineRef.current
+              : navigator.onLine && isOnlineRef.current,
+          manualTrigger,
+        });
+
+        return {
+          createdCount: result.createdProposals.length,
+          message: result.message,
+        };
+      } finally {
+        proposalDiscoveryRunningRef.current = false;
+        if (mountedRef.current) {
+          setIsCheckingProposals(false);
+        }
+      }
+    },
+    [persistTagProposals],
+  );
+
   useEffect(() => {
     if (isLoading || workspaceId !== 'personal') return;
     if (!isOnline || !llmConfig.apiKey.trim()) return;
@@ -433,6 +509,16 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
             setAutoTagTick((n) => n + 1);
           }
         }
+        const currentNeedsReview = personalItemsRef.current.filter(
+          (i) => i.tagStatus === 'needs-review',
+        ).length;
+        const onlineNow =
+          typeof navigator === 'undefined'
+            ? isOnlineRef.current
+            : navigator.onLine && isOnlineRef.current;
+        if (currentNeedsReview >= 6 && onlineNow && llmConfigRef.current.apiKey.trim()) {
+          void runProposalDiscovery(false);
+        }
       }
     })();
   }, [
@@ -443,17 +529,25 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     personalPendingKeys,
     personalPendingSignature,
     autoTagTick,
+    runProposalDiscovery,
   ]);
 
   useEffect(() => {
     let active = true;
-    Promise.all([loadPersonalWorkspaceData(), loadThemePreference(), loadLlmConfig()])
-      .then(([bundle, savedTheme, savedLlmConfig]) => {
+    Promise.all([
+      loadPersonalWorkspaceData(),
+      loadThemePreference(),
+      loadLlmConfig(),
+      loadTagProposals(),
+    ])
+      .then(([bundle, savedTheme, savedLlmConfig, savedProposals]) => {
         if (!active) return;
         personalItemsRef.current = bundle.items;
+        tagProposalsRef.current = savedProposals;
         setPersonalData(bundle);
         setTheme(savedTheme);
         setLlmConfig(savedLlmConfig);
+        setTagProposals(savedProposals);
         setIsLoading(false);
       })
       .catch(() => {
@@ -907,6 +1001,127 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     setLlmConfig(normalized);
   }, []);
 
+  const discoverNewTagsNow = useCallback(async () => {
+    if (workspaceId !== 'personal') {
+      return {
+        createdCount: 0,
+        message: 'Switch to My Today to discover new tag proposals.',
+      };
+    }
+    return runProposalDiscovery(true);
+  }, [runProposalDiscovery, workspaceId]);
+
+  const approveTagProposal = useCallback(
+    async (
+      proposalId: string,
+      name: string,
+      definition: string,
+    ): Promise<{ matchedCount: number; message: string }> => {
+      if (workspaceId !== 'personal') {
+        return {
+          matchedCount: 0,
+          message: 'Switch to My Today to approve tag proposals.',
+        };
+      }
+
+      const result = await approveTagProposalAndBackfill({
+        proposalId,
+        name,
+        definition,
+        items: personalItemsRef.current,
+        tags: personalTagsRef.current,
+        taxonomyVersion: personalTaxonomyVersionRef.current,
+        proposals: tagProposalsRef.current,
+        llmConfig: llmConfigRef.current,
+        embedder: embedderClient,
+        llmProvider: geminiProvider,
+        loadEmbeddings: loadAllEmbeddings,
+        saveTag: async (savedTag) => {
+          const exists = personalTagsRef.current.some((t) => t.id === savedTag.id);
+          const nextTags = exists
+            ? personalTagsRef.current.map((t) => (t.id === savedTag.id ? savedTag : t))
+            : [...personalTagsRef.current, savedTag];
+          personalTagsRef.current = nextTags;
+          if (mountedRef.current) {
+            setPersonalData((prev) => ({
+              ...prev,
+              tags: nextTags,
+            }));
+          }
+          await saveTag(savedTag);
+        },
+        saveTaxonomyVersion: async (nextVersion) => {
+          personalTaxonomyVersionRef.current = nextVersion;
+          if (mountedRef.current) {
+            setPersonalData((prev) => ({
+              ...prev,
+              taxonomyVersion: nextVersion,
+            }));
+          }
+          await saveTaxonomyVersion(nextVersion);
+        },
+        saveProposals: persistTagProposals,
+        onItemBackfilled: async (updated) => {
+          const latest = personalItemsRef.current.find((i) => i.id === updated.id);
+          if (!latest) return;
+
+          const newTagAssignment = updated.tags.find(
+            (t) =>
+              t.source === 'ai' &&
+              !latest.tags.some((existing) => existing.tagId === t.tagId),
+          );
+          const nextTags = newTagAssignment
+            ? [...latest.tags, newTagAssignment]
+            : latest.tags;
+          const nextStatus =
+            latest.tagStatus === 'needs-review' && updated.tagStatus === 'tagged'
+              ? 'tagged'
+              : latest.tagStatus;
+
+          const mergedItem: QueueItem = {
+            ...latest,
+            tags: nextTags,
+            tagStatus: nextStatus,
+            taxonomyVersion: updated.taxonomyVersion,
+            updatedAt: updated.updatedAt,
+          };
+
+          personalItemsRef.current = personalItemsRef.current.map((i) =>
+            i.id === mergedItem.id ? mergedItem : i,
+          );
+          if (mountedRef.current) {
+            setPersonalData((prev) => ({
+              ...prev,
+              items: prev.items.map((i) => (i.id === mergedItem.id ? mergedItem : i)),
+            }));
+          }
+          await saveQueueItem(mergedItem);
+        },
+        isOnline:
+          typeof navigator === 'undefined'
+            ? isOnlineRef.current
+            : navigator.onLine && isOnlineRef.current,
+      });
+
+      return {
+        matchedCount: result.matchedCount,
+        message: result.message,
+      };
+    },
+    [persistTagProposals, workspaceId],
+  );
+
+  const dismissTagProposal = useCallback(
+    async (proposalId: string) => {
+      if (workspaceId !== 'personal') return;
+      const next = tagProposalsRef.current.map((p) =>
+        p.id === proposalId ? { ...p, status: 'dismissed' as const } : p,
+      );
+      await persistTagProposals(next);
+    },
+    [persistTagProposals, workspaceId],
+  );
+
   const exportJson = useCallback(() => exportWorkspaceJson(), []);
 
   const importJson = useCallback(async (jsonString: string) => {
@@ -919,6 +1134,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const resetPersonalData = useCallback(async () => {
     await clearPersonalWorkspace();
     personalItemsRef.current = [];
+    tagProposalsRef.current = [];
+    setTagProposals([]);
     setPersonalData((prev) => ({
       items: [],
       calibrations: [],
@@ -928,6 +1145,16 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     }));
     setSelectedItemId(null);
   }, []);
+
+  const visibleTagProposals = useMemo(
+    () => (workspaceId === 'personal' ? tagProposals : []),
+    [workspaceId, tagProposals],
+  );
+
+  const pendingTagProposals = useMemo(
+    () => visibleTagProposals.filter((proposal) => proposal.status === 'pending'),
+    [visibleTagProposals],
+  );
 
   const value = useMemo<DecisionContextValue>(
     () => ({
@@ -941,6 +1168,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       calibrations: currentBundle.calibrations,
       tags: currentBundle.tags,
       taxonomyVersion: currentBundle.taxonomyVersion,
+      tagProposals: visibleTagProposals,
+      pendingTagProposals,
+      isCheckingProposals,
       timerSettings: currentBundle.timerSettings,
       llmConfig,
       hasLlmKey,
@@ -972,6 +1202,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       submitOutcomeReview,
       updateTimerSettings,
       updateLlmConfig,
+      discoverNewTagsNow,
+      approveTagProposal,
+      dismissTagProposal,
       exportJson,
       importJson,
       resetPersonalData,
@@ -983,6 +1216,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       isLoading,
       activeTab,
       currentBundle,
+      visibleTagProposals,
+      pendingTagProposals,
+      isCheckingProposals,
       llmConfig,
       hasLlmKey,
       activeTaggingItemIds,
@@ -1010,6 +1246,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       submitOutcomeReview,
       updateTimerSettings,
       updateLlmConfig,
+      discoverNewTagsNow,
+      approveTagProposal,
+      dismissTagProposal,
       exportJson,
       importJson,
       resetPersonalData,

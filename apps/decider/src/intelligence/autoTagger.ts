@@ -4,12 +4,15 @@ import {
   type QueueItem,
   type Tag,
   type TagAssignment,
+  type TagProposal,
   type TagStatus,
 } from '../types/decision';
 import type { EmbedderClient } from './embedderClient';
 import type { FewShotExample, LlmConfig, LlmProvider, TagCandidate } from './llm';
 import {
   EMBEDDING_MODEL_ID,
+  clusterNeedsReviewItems,
+  cosineSimilarity,
   findSimilarTaggedItems,
   formatItemForIntelligence,
   hashText,
@@ -243,5 +246,504 @@ export async function processPendingAutoTags(
     processedCount,
     taggedCount,
     needsReviewCount,
+  };
+}
+
+export interface DiscoverTagProposalsDeps {
+  items: QueueItem[];
+  tags: Tag[];
+  existingProposals: TagProposal[];
+  llmConfig: LlmConfig;
+  embedder?: Pick<EmbedderClient, 'embedPassage'>;
+  llmProvider: Pick<LlmProvider, 'proposeTag'>;
+  loadEmbeddings: (modelId?: string) => Promise<StoredEmbedding[]>;
+  saveEmbedding?: (rec: StoredEmbedding) => Promise<void>;
+  saveProposals: (proposals: TagProposal[]) => Promise<void>;
+  isOnline: boolean;
+  manualTrigger?: boolean;
+  minTriggerItems?: number;
+  minClusterSize?: number;
+  similarityThreshold?: number;
+  now?: () => string;
+  createId?: (slug: string, index: number) => string;
+}
+
+export interface DiscoverTagProposalsResult {
+  createdProposals: TagProposal[];
+  allProposals: TagProposal[];
+  skippedReason?:
+    | 'offline'
+    | 'no-api-key'
+    | 'insufficient-items'
+    | 'no-clusters'
+    | 'no-new-proposals';
+  message: string;
+}
+
+const DEFAULT_OVERLAP_THRESHOLD = 0.5;
+const DEFAULT_SAMPLE_TITLE_LIMIT = 5;
+
+export async function discoverTagProposals(
+  deps: DiscoverTagProposalsDeps,
+): Promise<DiscoverTagProposalsResult> {
+  const {
+    items,
+    tags,
+    existingProposals,
+    llmConfig,
+    embedder,
+    llmProvider,
+    loadEmbeddings,
+    saveEmbedding,
+    saveProposals,
+    isOnline,
+    manualTrigger = false,
+    minTriggerItems = 6,
+    minClusterSize = 3,
+    similarityThreshold = 0.6,
+    now = () => new Date().toISOString(),
+    createId = (slug, index) => `prop-${Date.now()}-${slug}-${index}`,
+  } = deps;
+
+  if (!isOnline) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'offline',
+      message: 'You are offline. Reconnect to check for new tag proposals.',
+    };
+  }
+
+  if (!llmConfig.apiKey.trim()) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'no-api-key',
+      message: 'Add a Gemini API key in Settings to discover new tag proposals.',
+    };
+  }
+
+  const needsReviewItems = items.filter((item) => item.tagStatus === 'needs-review');
+  if (!manualTrigger && needsReviewItems.length < minTriggerItems) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'insufficient-items',
+      message: `Need at least ${minTriggerItems} needs-review items for automatic discovery (${needsReviewItems.length} found).`,
+    };
+  }
+  if (needsReviewItems.length < minClusterSize) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'insufficient-items',
+      message: `Need at least ${minClusterSize} needs-review items to form a tag cluster (${needsReviewItems.length} found).`,
+    };
+  }
+
+  let storedEmbeddings: StoredEmbedding[] = [];
+  try {
+    storedEmbeddings = await loadEmbeddings(EMBEDDING_MODEL_ID);
+  } catch (error) {
+    console.warn('Tag proposal discovery failed to load embeddings.', error);
+  }
+
+  const vectorMap = new Map<string, Float32Array>();
+  for (const rec of storedEmbeddings) {
+    if (rec.vector.length > 0) {
+      vectorMap.set(rec.itemId, rec.vector);
+    }
+  }
+
+  if (embedder) {
+    for (const item of needsReviewItems) {
+      if (vectorMap.has(item.id)) continue;
+      try {
+        const text = formatItemForIntelligence(item);
+        const vector = await embedder.embedPassage(text);
+        if (vector.length > 0) {
+          vectorMap.set(item.id, vector);
+          if (saveEmbedding) {
+            try {
+              await saveEmbedding({
+                itemId: item.id,
+                modelId: EMBEDDING_MODEL_ID,
+                textHash: hashText(text),
+                vector,
+                updatedAt: now(),
+              });
+            } catch (saveError) {
+              console.warn(
+                `Tag proposal discovery failed to cache embedding for item ${item.id}.`,
+                saveError,
+              );
+            }
+          }
+        }
+      } catch (embedError) {
+        console.warn(
+          `Tag proposal discovery could not embed item ${item.id}; skipping it from clustering.`,
+          embedError,
+        );
+      }
+    }
+  }
+
+  const clusters = clusterNeedsReviewItems(items, vectorMap, {
+    minTriggerItems,
+    minClusterSize,
+    similarityThreshold,
+    manualTrigger,
+  });
+
+  if (clusters.length === 0) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'no-clusters',
+      message: `No similar clusters of ${minClusterSize}+ needs-review items found yet.`,
+    };
+  }
+
+  const activeTags = tags.filter((tag) => tag.active);
+  const activeTagCandidates: TagCandidate[] = activeTags.map((tag) => ({
+    id: tag.id,
+    name: tag.name,
+    definition: tag.definition,
+  }));
+  const activeSlugs = new Set(
+    activeTags.map((tag) => normalizeTagSlug(tag.name)).filter(Boolean),
+  );
+
+  const proposalsToCheck: TagProposal[] = [...existingProposals];
+  const createdProposals: TagProposal[] = [];
+
+  for (const cluster of clusters) {
+    const clusterIds = cluster.map((item) => item.id);
+    const overlapsExisting = proposalsToCheck.some((proposal) => {
+      if (proposal.status !== 'pending' && proposal.status !== 'dismissed') {
+        return false;
+      }
+      const existingIds = new Set(proposal.clusterItemIds);
+      const overlapCount = clusterIds.filter((id) => existingIds.has(id)).length;
+      return overlapCount / clusterIds.length >= DEFAULT_OVERLAP_THRESHOLD;
+    });
+
+    if (overlapsExisting) {
+      continue;
+    }
+
+    try {
+      const clusterTexts = cluster.map((item) => formatItemForIntelligence(item));
+      const res = await llmProvider.proposeTag(clusterTexts, activeTagCandidates, llmConfig);
+      const slug = normalizeTagSlug(res.name);
+      const definition = res.definition.trim();
+
+      if (!slug || !definition || activeSlugs.has(slug)) {
+        continue;
+      }
+
+      const proposal: TagProposal = {
+        id: createId(slug, createdProposals.length),
+        suggestedName: slug,
+        suggestedDefinition: definition,
+        clusterItemIds: clusterIds,
+        sampleTitles: cluster.slice(0, DEFAULT_SAMPLE_TITLE_LIMIT).map((item) => item.title),
+        createdAt: now(),
+        status: 'pending',
+      };
+
+      createdProposals.push(proposal);
+      proposalsToCheck.push(proposal);
+    } catch (error) {
+      console.warn('Tag proposal discovery failed to generate proposal for cluster.', error);
+    }
+  }
+
+  if (createdProposals.length === 0) {
+    return {
+      createdProposals: [],
+      allProposals: existingProposals,
+      skippedReason: 'no-new-proposals',
+      message: 'No new tag proposals found (existing proposals or active tags cover these clusters).',
+    };
+  }
+
+  const allProposals = [...createdProposals, ...existingProposals];
+  await saveProposals(allProposals);
+
+  return {
+    createdProposals,
+    allProposals,
+    message: `Found ${createdProposals.length} new tag ${createdProposals.length === 1 ? 'proposal' : 'proposals'} for review.`,
+  };
+}
+
+export interface ApproveTagProposalDeps {
+  proposalId: string;
+  name: string;
+  definition: string;
+  items: QueueItem[];
+  tags: Tag[];
+  taxonomyVersion: number;
+  proposals: TagProposal[];
+  llmConfig: LlmConfig;
+  embedder: Pick<EmbedderClient, 'embedQuery'>;
+  llmProvider: Pick<LlmProvider, 'verifyBackfillBatch'>;
+  loadEmbeddings: (modelId?: string) => Promise<StoredEmbedding[]>;
+  saveTag: (tag: Tag) => Promise<void>;
+  saveTaxonomyVersion: (version: number) => Promise<void>;
+  saveProposals: (proposals: TagProposal[]) => Promise<void>;
+  onItemBackfilled: (updated: QueueItem) => Promise<void>;
+  isOnline?: boolean;
+  maxCandidates?: number;
+  now?: () => string;
+}
+
+export interface ApproveTagProposalResult {
+  tag: Tag;
+  updatedTags: Tag[];
+  taxonomyVersion: number;
+  updatedProposals: TagProposal[];
+  matchedCount: number;
+  message: string;
+}
+
+const DEFAULT_MAX_BACKFILL_CANDIDATES = 50;
+
+export async function approveTagProposalAndBackfill(
+  deps: ApproveTagProposalDeps,
+): Promise<ApproveTagProposalResult> {
+  const {
+    proposalId,
+    name,
+    definition: rawDefinition,
+    items,
+    tags,
+    taxonomyVersion,
+    proposals,
+    llmConfig,
+    embedder,
+    llmProvider,
+    loadEmbeddings,
+    saveTag,
+    saveTaxonomyVersion,
+    saveProposals,
+    onItemBackfilled,
+    isOnline = true,
+    maxCandidates = DEFAULT_MAX_BACKFILL_CANDIDATES,
+    now = () => new Date().toISOString(),
+  } = deps;
+
+  const finalName = normalizeTagSlug(name);
+  if (!finalName) {
+    throw new Error('Tag name must contain at least one letter or number.');
+  }
+
+  const finalDefinition = rawDefinition.trim();
+  if (!finalDefinition) {
+    throw new Error('Tag definition cannot be empty.');
+  }
+
+  const proposal = proposals.find((p) => p.id === proposalId);
+  if (!proposal) {
+    throw new Error('Tag proposal could not be found.');
+  }
+
+  const timestamp = now();
+  const existingTag = tags.find((tag) => normalizeTagSlug(tag.name) === finalName);
+  const defaultId = `tag-${finalName}`;
+  const tagId =
+    existingTag?.id ??
+    (tags.some((tag) => tag.id === defaultId) ? `${defaultId}-${Date.now()}` : defaultId);
+
+  const newTag: Tag = {
+    id: tagId,
+    name: finalName,
+    definition: finalDefinition,
+    active: true,
+    createdAt: existingTag?.createdAt ?? timestamp,
+  };
+
+  const updatedTags = existingTag
+    ? tags.map((tag) => (tag.id === existingTag.id ? newTag : tag))
+    : [...tags, newTag];
+  const nextTaxonomyVersion = taxonomyVersion + 1;
+  const updatedProposals: TagProposal[] = proposals.map((p) =>
+    p.id === proposalId
+      ? {
+          ...p,
+          suggestedName: finalName,
+          suggestedDefinition: finalDefinition,
+          status: 'approved',
+        }
+      : p,
+  );
+
+  await saveTag(newTag);
+  await saveTaxonomyVersion(nextTaxonomyVersion);
+  await saveProposals(updatedProposals);
+
+  if (!isOnline) {
+    return {
+      tag: newTag,
+      updatedTags,
+      taxonomyVersion: nextTaxonomyVersion,
+      updatedProposals,
+      matchedCount: 0,
+      message: `Added "${newTag.name}". Reconnect to backfill historical items.`,
+    };
+  }
+
+  if (!llmConfig.apiKey.trim()) {
+    return {
+      tag: newTag,
+      updatedTags,
+      taxonomyVersion: nextTaxonomyVersion,
+      updatedProposals,
+      matchedCount: 0,
+      message: `Added "${newTag.name}". Add a Gemini API key in Settings to backfill historical items.`,
+    };
+  }
+
+  const itemsById = new Map<string, QueueItem>();
+  for (const item of items) {
+    itemsById.set(item.id, item);
+  }
+
+  const candidateIdSet = new Set<string>();
+  let queryVector: Float32Array | null = null;
+  try {
+    const vector = await embedder.embedQuery(`${newTag.name}: ${newTag.definition}`);
+    if (vector.length > 0) {
+      queryVector = vector;
+    }
+  } catch (error) {
+    console.warn(
+      `Backfill query embedding failed for "${newTag.name}"; falling back to cluster items only.`,
+      error,
+    );
+  }
+
+  if (queryVector) {
+    let storedEmbeddings: StoredEmbedding[] = [];
+    try {
+      storedEmbeddings = await loadEmbeddings(EMBEDDING_MODEL_ID);
+    } catch (error) {
+      console.warn('Backfill failed to load stored embeddings; using cluster items only.', error);
+    }
+
+    const vectorMap = new Map<string, Float32Array>();
+    for (const rec of storedEmbeddings) {
+      if (rec.vector.length > 0) {
+        vectorMap.set(rec.itemId, rec.vector);
+      }
+    }
+
+    const scored: Array<{ id: string; similarity: number }> = [];
+    for (const item of items) {
+      const vec = vectorMap.get(item.id);
+      if (!vec) continue;
+      scored.push({
+        id: item.id,
+        similarity: cosineSimilarity(queryVector, vec),
+      });
+    }
+
+    scored.sort((a, b) => {
+      if (b.similarity !== a.similarity) return b.similarity - a.similarity;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    });
+
+    for (const entry of scored.slice(0, Math.max(0, maxCandidates))) {
+      candidateIdSet.add(entry.id);
+    }
+  }
+
+  for (const clusterItemId of proposal.clusterItemIds) {
+    if (itemsById.has(clusterItemId)) {
+      candidateIdSet.add(clusterItemId);
+    }
+  }
+
+  const candidates = Array.from(candidateIdSet).map((id) => ({
+    id,
+    text: formatItemForIntelligence(itemsById.get(id)!),
+  }));
+
+  if (candidates.length === 0) {
+    return {
+      tag: newTag,
+      updatedTags,
+      taxonomyVersion: nextTaxonomyVersion,
+      updatedProposals,
+      matchedCount: 0,
+      message: `Added "${newTag.name}". No historical items matched.`,
+    };
+  }
+
+  let matchingIds: string[] = [];
+  try {
+    const backfillRes = await llmProvider.verifyBackfillBatch(
+      candidates,
+      { id: newTag.id, name: newTag.name, definition: newTag.definition },
+      llmConfig,
+    );
+    matchingIds = backfillRes.matchingIds;
+  } catch (error) {
+    console.warn(`Backfill verification failed for "${newTag.name}".`, error);
+    return {
+      tag: newTag,
+      updatedTags,
+      taxonomyVersion: nextTaxonomyVersion,
+      updatedProposals,
+      matchedCount: 0,
+      message: `Added "${newTag.name}", but historical backfill failed. You can still apply it manually.`,
+    };
+  }
+
+  let matchedCount = 0;
+  const seenIds = new Set<string>();
+  const backfilledAt = now();
+
+  for (const id of matchingIds) {
+    if (seenIds.has(id) || !candidateIdSet.has(id)) continue;
+    seenIds.add(id);
+
+    const item = itemsById.get(id);
+    if (!item) continue;
+
+    const alreadyHasTag = item.tags.some((assignment) => assignment.tagId === newTag.id);
+    const shouldUpdateStatus = item.tagStatus === 'needs-review';
+    if (alreadyHasTag && !shouldUpdateStatus) {
+      continue;
+    }
+
+    const nextTags: TagAssignment[] = alreadyHasTag
+      ? item.tags
+      : [...item.tags, { tagId: newTag.id, source: 'ai' }];
+
+    const updatedItem: QueueItem = {
+      ...item,
+      tags: nextTags,
+      tagStatus: shouldUpdateStatus ? 'tagged' : item.tagStatus,
+      taxonomyVersion: nextTaxonomyVersion,
+      updatedAt: backfilledAt,
+    };
+
+    await onItemBackfilled(updatedItem);
+    matchedCount += 1;
+  }
+
+  return {
+    tag: newTag,
+    updatedTags,
+    taxonomyVersion: nextTaxonomyVersion,
+    updatedProposals,
+    matchedCount,
+    message:
+      matchedCount > 0
+        ? `Added "${newTag.name}" and backfilled ${matchedCount} ${matchedCount === 1 ? 'item' : 'items'}.`
+        : `Added "${newTag.name}". No additional items needed backfilling.`,
   };
 }

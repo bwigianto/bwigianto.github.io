@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StoredEmbedding } from '../../db/storage';
-import type { QueueItem, Tag } from '../../types/decision';
+import type { QueueItem, Tag, TagProposal } from '../../types/decision';
 import type { LlmConfig } from '../llm';
-import { processPendingAutoTags, type AutoTaggerDeps } from '../autoTagger';
+import {
+  approveTagProposalAndBackfill,
+  discoverTagProposals,
+  processPendingAutoTags,
+  type ApproveTagProposalDeps,
+  type AutoTaggerDeps,
+  type DiscoverTagProposalsDeps,
+} from '../autoTagger';
 import {
   EMBEDDING_MODEL_ID,
   formatItemForIntelligence,
@@ -490,6 +497,462 @@ describe('processPendingAutoTags', () => {
         tagStatus: 'tagged',
         tags: [{ tagId: 'tag-career', source: 'ai', confidence: 0.91 }],
       });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+function makeDiscoverDeps(overrides: Partial<DiscoverTagProposalsDeps> = {}) {
+  const proposeTag = vi.fn<DiscoverTagProposalsDeps['llmProvider']['proposeTag']>(async () => ({
+    name: 'Meal Prep!',
+    definition: 'Planning groceries, cooking batches, and tracking weekly meals.',
+  }));
+  const embedPassage = vi.fn<NonNullable<DiscoverTagProposalsDeps['embedder']>['embedPassage']>(
+    async () => new Float32Array([1, 0, 0]),
+  );
+  const loadEmbeddings = vi.fn<DiscoverTagProposalsDeps['loadEmbeddings']>(
+    async (): Promise<StoredEmbedding[]> => [],
+  );
+  const saveEmbedding = vi.fn<NonNullable<DiscoverTagProposalsDeps['saveEmbedding']>>(
+    async () => {},
+  );
+  const saveProposals = vi.fn<DiscoverTagProposalsDeps['saveProposals']>(async () => {});
+
+  const deps: DiscoverTagProposalsDeps = {
+    items: [],
+    tags: SAMPLE_TAGS,
+    existingProposals: [],
+    llmConfig: VALID_LLM_CONFIG,
+    embedder: { embedPassage },
+    llmProvider: { proposeTag },
+    loadEmbeddings,
+    saveEmbedding,
+    saveProposals,
+    isOnline: true,
+    ...overrides,
+  };
+
+  return {
+    deps,
+    proposeTag,
+    embedPassage,
+    loadEmbeddings,
+    saveEmbedding,
+    saveProposals,
+  };
+}
+
+describe('discoverTagProposals', () => {
+  it('quietly skips with descriptive reason and message when offline, missing API key, or insufficient needs-review items', async () => {
+    const offline = makeDiscoverDeps({ isOnline: false });
+    const offlineRes = await discoverTagProposals(offline.deps);
+    expect(offlineRes.createdProposals).toEqual([]);
+    expect(offlineRes.skippedReason).toBe('offline');
+    expect(offlineRes.message.toLowerCase()).toContain('offline');
+    expect(offline.saveProposals).not.toHaveBeenCalled();
+
+    const noKey = makeDiscoverDeps({ llmConfig: { ...VALID_LLM_CONFIG, apiKey: '  ' } });
+    const noKeyRes = await discoverTagProposals(noKey.deps);
+    expect(noKeyRes.createdProposals).toEqual([]);
+    expect(noKeyRes.skippedReason).toBe('no-api-key');
+    expect(noKeyRes.message.toLowerCase()).toContain('api key');
+    expect(noKey.saveProposals).not.toHaveBeenCalled();
+
+    const fewItems = Array.from({ length: 5 }, (_, idx) =>
+      makeItem({ id: `nr-${idx}`, title: `Meal ${idx}`, tagStatus: 'needs-review' }),
+    );
+    const autoInsufficient = makeDiscoverDeps({ items: fewItems, manualTrigger: false });
+    const autoRes = await discoverTagProposals(autoInsufficient.deps);
+    expect(autoRes.createdProposals).toEqual([]);
+    expect(autoRes.skippedReason).toBe('insufficient-items');
+    expect(autoRes.message).toContain('6');
+
+    const manualInsufficient = makeDiscoverDeps({
+      items: fewItems.slice(0, 2),
+      manualTrigger: true,
+    });
+    const manualRes = await discoverTagProposals(manualInsufficient.deps);
+    expect(manualRes.createdProposals).toEqual([]);
+    expect(manualRes.skippedReason).toBe('insufficient-items');
+    expect(manualRes.message).toContain('3');
+  });
+
+  it('suppresses clusters overlapping >= 50% with pending/dismissed proposals, normalizes slugs, skips existing active slugs, and caps sampleTitles at 5', async () => {
+    // Cluster 1: 6 meal-prep items (caps sampleTitles at 5)
+    const mealItems = Array.from({ length: 6 }, (_, idx) =>
+      makeItem({ id: `meal-${idx + 1}`, title: `Meal task ${idx + 1}`, tagStatus: 'needs-review' }),
+    );
+    // Cluster 2: 3 repair items, 2/3 overlap with dismissed proposal (66% >= 50% -> skipped)
+    const repairItems = [
+      makeItem({ id: 'rep-1', title: 'Fix faucet', tagStatus: 'needs-review' }),
+      makeItem({ id: 'rep-2', title: 'Patch drywall', tagStatus: 'needs-review' }),
+      makeItem({ id: 'rep-3', title: 'Paint trim', tagStatus: 'needs-review' }),
+    ];
+    // Cluster 3: 3 finance-like items — LLM proposes "FINANCE" (matches active tag -> skipped)
+    const financeItems = [
+      makeItem({ id: 'fin-1', title: 'Audit crypto fees', tagStatus: 'needs-review' }),
+      makeItem({ id: 'fin-2', title: 'Check bond yield', tagStatus: 'needs-review' }),
+      makeItem({ id: 'fin-3', title: 'Rebalance ETFs', tagStatus: 'needs-review' }),
+    ];
+    // Cluster 4: 3 empty-slug items — LLM proposes "!!!" (normalizes to '' -> skipped)
+    const junkItems = [
+      makeItem({ id: 'junk-1', title: 'Misc A', tagStatus: 'needs-review' }),
+      makeItem({ id: 'junk-2', title: 'Misc B', tagStatus: 'needs-review' }),
+      makeItem({ id: 'junk-3', title: 'Misc C', tagStatus: 'needs-review' }),
+    ];
+
+    const embeddings: StoredEmbedding[] = [
+      ...mealItems.map((item) => ({
+        itemId: item.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: hashText(formatItemForIntelligence(item)),
+        vector: new Float32Array([1, 0, 0, 0]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      })),
+      ...repairItems.map((item) => ({
+        itemId: item.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: hashText(formatItemForIntelligence(item)),
+        vector: new Float32Array([0, 1, 0, 0]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      })),
+      ...financeItems.map((item) => ({
+        itemId: item.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: hashText(formatItemForIntelligence(item)),
+        vector: new Float32Array([0, 0, 1, 0]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      })),
+      ...junkItems.map((item) => ({
+        itemId: item.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: hashText(formatItemForIntelligence(item)),
+        vector: new Float32Array([0, 0, 0, 1]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      })),
+    ];
+
+    const existingProposals: TagProposal[] = [
+      {
+        id: 'prop-dismissed',
+        suggestedName: 'home-repair',
+        suggestedDefinition: 'Household repairs.',
+        clusterItemIds: ['rep-1', 'rep-2', 'old-rep-x'],
+        sampleTitles: ['Fix faucet', 'Patch drywall'],
+        createdAt: '2026-11-30T00:00:00.000Z',
+        status: 'dismissed',
+      },
+      {
+        id: 'prop-approved-meals',
+        suggestedName: 'old-meals',
+        suggestedDefinition: 'Approved earlier.',
+        // Approved proposals should NOT suppress discovery of new clusters
+        clusterItemIds: ['meal-1', 'meal-2', 'meal-3', 'meal-4', 'meal-5', 'meal-6'],
+        sampleTitles: ['Meal task 1'],
+        createdAt: '2026-11-29T00:00:00.000Z',
+        status: 'approved',
+      },
+    ];
+
+    const proposeTag = vi.fn<DiscoverTagProposalsDeps['llmProvider']['proposeTag']>(
+      async (texts) => {
+        if (texts[0].includes('Meal task')) {
+          return {
+            name: 'Meal Prep Weekly Extra',
+            definition: 'Batch cooking, groceries, and weekly food planning.',
+          };
+        }
+        if (texts[0].includes('Audit crypto')) {
+          return { name: 'FINANCE', definition: 'Investments and fees.' };
+        }
+        return { name: '!!!', definition: 'Invalid slug.' };
+      },
+    );
+
+    const harness = makeDiscoverDeps({
+      items: [...mealItems, ...repairItems, ...financeItems, ...junkItems],
+      existingProposals,
+      loadEmbeddings: vi.fn(async () => embeddings),
+      llmProvider: { proposeTag },
+      now: () => '2026-12-21T03:00:00.000Z',
+      createId: (slug, idx) => `prop-${slug}-${idx}`,
+    });
+
+    const result = await discoverTagProposals(harness.deps);
+
+    expect(proposeTag).toHaveBeenCalledTimes(3); // repair cluster skipped due to 66% overlap
+    expect(result.createdProposals).toHaveLength(1);
+    expect(result.createdProposals[0]).toEqual({
+      id: 'prop-meal-prep-0',
+      suggestedName: 'meal-prep',
+      suggestedDefinition: 'Batch cooking, groceries, and weekly food planning.',
+      clusterItemIds: ['meal-1', 'meal-2', 'meal-3', 'meal-4', 'meal-5', 'meal-6'],
+      sampleTitles: [
+        'Meal task 1',
+        'Meal task 2',
+        'Meal task 3',
+        'Meal task 4',
+        'Meal task 5',
+      ],
+      createdAt: '2026-12-21T03:00:00.000Z',
+      status: 'pending',
+    });
+    expect(harness.saveProposals).toHaveBeenCalledTimes(1);
+    expect(harness.saveProposals).toHaveBeenCalledWith([
+      result.createdProposals[0],
+      ...existingProposals,
+    ]);
+  });
+});
+
+function makeApproveDeps(overrides: Partial<ApproveTagProposalDeps> = {}) {
+  const embedQuery = vi.fn<ApproveTagProposalDeps['embedder']['embedQuery']>(
+    async () => new Float32Array([1, 0]),
+  );
+  const verifyBackfillBatch = vi.fn<
+    ApproveTagProposalDeps['llmProvider']['verifyBackfillBatch']
+  >(async () => ({ matchingIds: [] }));
+  const loadEmbeddings = vi.fn<ApproveTagProposalDeps['loadEmbeddings']>(
+    async (): Promise<StoredEmbedding[]> => [],
+  );
+  const saveTag = vi.fn<ApproveTagProposalDeps['saveTag']>(async () => {});
+  const saveTaxonomyVersion = vi.fn<ApproveTagProposalDeps['saveTaxonomyVersion']>(
+    async () => {},
+  );
+  const saveProposals = vi.fn<ApproveTagProposalDeps['saveProposals']>(async () => {});
+  const onItemBackfilled = vi.fn<ApproveTagProposalDeps['onItemBackfilled']>(async () => {});
+
+  const defaultProposal: TagProposal = {
+    id: 'prop-1',
+    suggestedName: 'meal-prep',
+    suggestedDefinition: 'Planning groceries and batch cooking.',
+    clusterItemIds: ['cluster-1', 'cluster-2', 'cluster-3'],
+    sampleTitles: ['Prep lunches', 'Cook dinners', 'Buy groceries'],
+    createdAt: '2026-12-21T02:00:00.000Z',
+    status: 'pending',
+  };
+
+  const deps: ApproveTagProposalDeps = {
+    proposalId: defaultProposal.id,
+    name: 'Meal Prep Weekly',
+    definition: '  Planning groceries, batch cooking, and weekly meals.  ',
+    items: [],
+    tags: SAMPLE_TAGS,
+    taxonomyVersion: 4,
+    proposals: [defaultProposal],
+    llmConfig: VALID_LLM_CONFIG,
+    embedder: { embedQuery },
+    llmProvider: { verifyBackfillBatch },
+    loadEmbeddings,
+    saveTag,
+    saveTaxonomyVersion,
+    saveProposals,
+    onItemBackfilled,
+    isOnline: true,
+    ...overrides,
+  };
+
+  return {
+    deps,
+    embedQuery,
+    verifyBackfillBatch,
+    loadEmbeddings,
+    saveTag,
+    saveTaxonomyVersion,
+    saveProposals,
+    onItemBackfilled,
+  };
+}
+
+describe('approveTagProposalAndBackfill', () => {
+  it('creates tag, bumps taxonomyVersion, approves proposal, ranks top-50 by cosine union clusterItemIds, preserves user tags, and transitions needs-review to tagged', async () => {
+    const clusterItems = [
+      makeItem({
+        id: 'cluster-1',
+        title: 'Cluster item with user tag',
+        tagStatus: 'needs-review',
+        tags: [{ tagId: 'tag-family', source: 'user' }],
+      }),
+      makeItem({
+        id: 'cluster-2',
+        title: 'Cluster item without embedding',
+        tagStatus: 'needs-review',
+        tags: [],
+      }),
+      makeItem({
+        id: 'cluster-3',
+        title: 'Cluster item rejected by verifier',
+        tagStatus: 'needs-review',
+        tags: [],
+      }),
+    ];
+
+    // 55 historical items with embeddings: items 0..49 have higher cosine than 50..54
+    const historyItems = Array.from({ length: 55 }, (_, idx) =>
+      makeItem({
+        id: `hist-${String(idx).padStart(2, '0')}`,
+        title: `History item ${idx}`,
+        tagStatus: idx === 0 ? 'tagged' : 'needs-review',
+        tags:
+          idx === 0
+            ? [
+                { tagId: 'tag-meal-prep', source: 'user' },
+                { tagId: 'tag-admin', source: 'ai', confidence: 0.7 },
+              ]
+            : [{ tagId: 'tag-admin', source: 'user' }],
+      }),
+    );
+
+    const embeddings: StoredEmbedding[] = [
+      // cluster-1 has very low cosine similarity (0.0), yet must still be unioned!
+      {
+        itemId: 'cluster-1',
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: 'h1',
+        vector: new Float32Array([0, 1]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      // cluster-2 has NO embedding at all, yet must still be unioned!
+      // cluster-3 omitted too
+      ...historyItems.map((item, idx) => ({
+        itemId: item.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: `hh-${idx}`,
+        // Cosine decreases monotonically with idx (1.0 down to ~0.46)
+        vector: new Float32Array([1 - idx * 0.01, Math.sqrt(Math.max(0, 1 - (1 - idx * 0.01) ** 2))]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      })),
+    ];
+
+    const verifyBackfillBatch = vi.fn<
+      ApproveTagProposalDeps['llmProvider']['verifyBackfillBatch']
+    >(async (candidates) => {
+      // Only include existing items in candidate set: top 50 (hist-00..hist-49) + union cluster-1..3 (3 items)
+      // cluster-deleted should not appear.
+      const candidateIds = new Set(candidates.map((c) => c.id));
+      expect(candidates).toHaveLength(53);
+      expect(candidateIds.has('hist-00')).toBe(true);
+      expect(candidateIds.has('hist-49')).toBe(true);
+      expect(candidateIds.has('hist-50')).toBe(false);
+      expect(candidateIds.has('cluster-1')).toBe(true);
+      expect(candidateIds.has('cluster-2')).toBe(true);
+      expect(candidateIds.has('cluster-3')).toBe(true);
+      expect(candidateIds.has('cluster-deleted')).toBe(false);
+
+      return { matchingIds: ['cluster-1', 'cluster-2', 'hist-00', 'hist-01', 'hallucinated-id'] };
+    });
+
+    const proposalWithDeleted: TagProposal = {
+      id: 'prop-1',
+      suggestedName: 'meal-prep',
+      suggestedDefinition: 'Initial definition.',
+      clusterItemIds: ['cluster-1', 'cluster-2', 'cluster-3', 'cluster-deleted'],
+      sampleTitles: ['Cluster 1'],
+      createdAt: '2026-12-21T02:00:00.000Z',
+      status: 'pending',
+    };
+
+    const harness = makeApproveDeps({
+      items: [...clusterItems, ...historyItems],
+      proposals: [proposalWithDeleted],
+      loadEmbeddings: vi.fn(async () => embeddings),
+      llmProvider: { verifyBackfillBatch },
+      now: () => '2026-12-21T04:00:00.000Z',
+    });
+
+    const result = await approveTagProposalAndBackfill(harness.deps);
+
+    expect(result.tag).toEqual({
+      id: 'tag-meal-prep',
+      name: 'meal-prep',
+      definition: 'Planning groceries, batch cooking, and weekly meals.',
+      active: true,
+      createdAt: '2026-12-21T04:00:00.000Z',
+    });
+    expect(result.taxonomyVersion).toBe(5);
+    expect(harness.saveTag).toHaveBeenCalledWith(result.tag);
+    expect(harness.saveTaxonomyVersion).toHaveBeenCalledWith(5);
+    expect(harness.saveProposals).toHaveBeenCalledWith([
+      {
+        ...proposalWithDeleted,
+        suggestedName: 'meal-prep',
+        suggestedDefinition: 'Planning groceries, batch cooking, and weekly meals.',
+        status: 'approved',
+      },
+    ]);
+    expect(harness.embedQuery).toHaveBeenCalledWith(
+      'meal-prep: Planning groceries, batch cooking, and weekly meals.',
+    );
+
+    // hist-00 already carries tag-meal-prep as source:'user' and is already 'tagged', so it should NOT be modified.
+    expect(result.matchedCount).toBe(3);
+    expect(harness.onItemBackfilled).toHaveBeenCalledTimes(3);
+
+    const updatedById = new Map(
+      harness.onItemBackfilled.mock.calls.map(([item]) => [item.id, item]),
+    );
+    expect(updatedById.get('cluster-1')).toMatchObject({
+      tagStatus: 'tagged',
+      tags: [
+        { tagId: 'tag-family', source: 'user' },
+        { tagId: 'tag-meal-prep', source: 'ai' },
+      ],
+    });
+    expect(updatedById.get('cluster-2')).toMatchObject({
+      tagStatus: 'tagged',
+      tags: [{ tagId: 'tag-meal-prep', source: 'ai' }],
+    });
+    expect(updatedById.get('hist-01')).toMatchObject({
+      tagStatus: 'tagged',
+      tags: [
+        { tagId: 'tag-admin', source: 'user' },
+        { tagId: 'tag-meal-prep', source: 'ai' },
+      ],
+    });
+  });
+
+  it('falls back gracefully to clusterItemIds only when embedder.embedQuery rejects', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const items = [
+        makeItem({ id: 'cluster-1', title: 'Prep lunches', tagStatus: 'needs-review' }),
+        makeItem({ id: 'cluster-2', title: 'Cook dinners', tagStatus: 'needs-review' }),
+        makeItem({ id: 'hist-other', title: 'Unrelated history item', tagStatus: 'tagged' }),
+      ];
+      const embeddings: StoredEmbedding[] = [
+        {
+          itemId: 'hist-other',
+          modelId: EMBEDDING_MODEL_ID,
+          textHash: 'h-other',
+          vector: new Float32Array([1, 0]),
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ];
+
+      const verifyBackfillBatch = vi.fn<
+        ApproveTagProposalDeps['llmProvider']['verifyBackfillBatch']
+      >(async (candidates) => {
+        expect(candidates.map((c) => c.id).sort()).toEqual(['cluster-1', 'cluster-2']);
+        return { matchingIds: ['cluster-1', 'cluster-2'] };
+      });
+
+      const harness = makeApproveDeps({
+        items,
+        loadEmbeddings: vi.fn(async () => embeddings),
+        embedder: {
+          embedQuery: vi.fn(async () => {
+            throw new Error('ONNX worker crashed');
+          }),
+        },
+        llmProvider: { verifyBackfillBatch },
+      });
+
+      const result = await approveTagProposalAndBackfill(harness.deps);
+
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(result.matchedCount).toBe(2);
+      expect(harness.onItemBackfilled).toHaveBeenCalledTimes(2);
     } finally {
       warnSpy.mockRestore();
     }

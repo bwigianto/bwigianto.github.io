@@ -11,12 +11,14 @@ import {
   loadAllEmbeddings,
   loadLlmConfig,
   loadPersonalWorkspaceData,
+  loadTagProposals,
   resetDbConnectionForTests,
   saveCalibrationLog,
   saveEmbedding,
   saveLlmConfig,
   saveQueueItem,
   saveTag,
+  saveTagProposals,
   saveTaxonomyVersion,
   type StoredEmbedding,
 } from '../../db/storage';
@@ -229,5 +231,36 @@ describe('v4 IndexedDB storage layer', () => {
     await deleteQueueItem(itemA.id);
     expect((await loadPersonalWorkspaceData()).items.some((i) => i.id === itemA.id)).toBe(false);
     expect(await loadAllEmbeddings()).toHaveLength(0);
+  });
+
+  it('persists, loads, and clears tagProposals on clearPersonalWorkspace', async () => {
+    expect(await loadTagProposals()).toEqual([]);
+
+    const proposals = [
+      {
+        id: 'prop-1',
+        suggestedName: 'meal-prep',
+        suggestedDefinition: 'Planning groceries, cooking batches, and tracking weekly meals.',
+        clusterItemIds: ['a', 'b', 'c'],
+        sampleTitles: ['Plan lunches', 'Buy groceries', 'Prep oats'],
+        createdAt: '2026-12-21T02:00:00.000Z',
+        status: 'pending' as const,
+      },
+      {
+        id: 'prop-2',
+        suggestedName: 'home-repair',
+        suggestedDefinition: 'Fixing appliances, plumbing, and household maintenance.',
+        clusterItemIds: ['d', 'e', 'f'],
+        sampleTitles: ['Fix faucet', 'Patch drywall', 'Replace filter'],
+        createdAt: '2026-12-21T01:00:00.000Z',
+        status: 'dismissed' as const,
+      },
+    ];
+
+    await saveTagProposals(proposals);
+    expect(await loadTagProposals()).toEqual(proposals);
+
+    await clearPersonalWorkspace();
+    expect(await loadTagProposals()).toEqual([]);
   });
 });

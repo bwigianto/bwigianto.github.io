@@ -6,6 +6,7 @@ import {
   type BreakCalibrationLog,
   type QueueItem,
   type Tag,
+  type TagProposal,
   type TimerSettings,
   type WorkspaceDataBundle,
 } from '../types/decision';
@@ -278,7 +279,19 @@ export async function clearPersonalWorkspace(): Promise<void> {
   }
   await tx.objectStore('kv').put(true, 'taxonomyInitialized');
   await tx.objectStore('kv').put(1, 'taxonomyVersion');
+  await tx.objectStore('kv').delete('tagProposals');
   await tx.done;
+}
+
+export async function loadTagProposals(): Promise<TagProposal[]> {
+  const db = await getDb();
+  const saved = await db.get('kv', 'tagProposals');
+  return Array.isArray(saved) ? (saved as TagProposal[]) : [];
+}
+
+export async function saveTagProposals(proposals: TagProposal[]): Promise<void> {
+  const db = await getDb();
+  await db.put('kv', proposals, 'tagProposals');
 }
 
 export async function loadLlmConfig(): Promise<LlmConfig> {

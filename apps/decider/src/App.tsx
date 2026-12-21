@@ -42,6 +42,7 @@ export default function App() {
     setActiveTab,
     items,
     calibrations,
+    pendingTagProposals,
     theme,
     toggleTheme,
   } = useDecisions();
@@ -173,6 +174,11 @@ export default function App() {
                 >
                   <Icon className="w-4 h-4" />
                   <span>{item.label}</span>
+                  {item.id === 'lab' && pendingTagProposals.length > 0 && (
+                    <span className="px-1.5 py-0.5 text-[10px] rounded-full tabular-nums font-semibold bg-indigo-500/20 text-indigo-700 dark:text-indigo-300">
+                      {pendingTagProposals.length}
+                    </span>
+                  )}
                   {item.id === 'history' && summary.dueCheckInsCount > 0 && (
                     <span className="px-1.5 py-0.5 text-[10px] rounded-full tabular-nums font-semibold bg-amber-500/20 text-amber-700 dark:text-amber-300">
                       {summary.dueCheckInsCount} due
@@ -259,6 +265,9 @@ export default function App() {
               >
                 <Icon className="w-4 h-4 mb-0.5" />
                 <span>{item.shortLabel}</span>
+                {item.id === 'lab' && pendingTagProposals.length > 0 && (
+                  <span className="absolute top-1.5 right-8 w-2 h-2 rounded-full bg-indigo-500" />
+                )}
                 {item.id === 'history' && summary.dueCheckInsCount > 0 && (
                   <span className="absolute top-1.5 right-8 w-2 h-2 rounded-full bg-amber-500" />
                 )}

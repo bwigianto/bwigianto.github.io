@@ -26,6 +26,16 @@ export interface TagAssignment {
   confidence?: number;
 }
 
+export interface TagProposal {
+  id: string;
+  suggestedName: string;
+  suggestedDefinition: string;
+  clusterItemIds: string[];
+  sampleTitles: string[];
+  createdAt: string;
+  status: 'pending' | 'approved' | 'dismissed';
+}
+
 export function normalizeTagSlug(raw: string): string {
   return raw
     .toLowerCase()
