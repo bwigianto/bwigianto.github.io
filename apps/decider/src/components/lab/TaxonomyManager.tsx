@@ -1,17 +1,29 @@
 import { useMemo, useState, type FormEvent } from 'react';
-import { Check, Pencil, Plus, Power, Tag as TagIcon, X } from 'lucide-react';
+import { Check, Loader2, Pencil, Plus, Power, Sparkles, Tag as TagIcon, X } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import { EmbedderStatusPill } from '../common/EmbedderStatusPill';
 import { normalizeTagSlug, type Tag } from '../../types/decision';
 
 export function TaxonomyManager() {
-  const { items, tags, taxonomyVersion, embedderStatus, upsertTag, toggleTagActive } =
-    useDecisions();
+  const {
+    items,
+    tags,
+    taxonomyVersion,
+    embedderStatus,
+    isCheckingProposals,
+    upsertTag,
+    toggleTagActive,
+    discoverNewTagsNow,
+  } = useDecisions();
 
   const [newName, setNewName] = useState('');
   const [newDefinition, setNewDefinition] = useState('');
   const [createError, setCreateError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
+  const [proposalFeedback, setProposalFeedback] = useState<{
+    message: string;
+    hasCreated: boolean;
+  } | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
@@ -98,6 +110,15 @@ export function TaxonomyManager() {
     }
   };
 
+  const handleCheckProposals = async () => {
+    setProposalFeedback(null);
+    const result = await discoverNewTagsNow();
+    setProposalFeedback({
+      message: result.message,
+      hasCreated: result.createdCount > 0,
+    });
+  };
+
   return (
     <div className="space-y-5">
       {/* Header Summary + Create Form */}
@@ -118,6 +139,24 @@ export function TaxonomyManager() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tabular-nums">
+            <button
+              type="button"
+              disabled={isCheckingProposals}
+              onClick={() => void handleCheckProposals()}
+              className="inline-flex items-center gap-1.5 rounded-full border border-indigo-500/30 bg-indigo-500/10 px-3 py-1 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-500/20 disabled:opacity-60 dark:text-indigo-200 cursor-pointer"
+            >
+              {isCheckingProposals ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Checking…
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Check for New Tags
+                </>
+              )}
+            </button>
             <EmbedderStatusPill status={embedderStatus} />
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
               {activeCount} / {tags.length} active
@@ -127,6 +166,26 @@ export function TaxonomyManager() {
             </span>
           </div>
         </div>
+
+        {proposalFeedback && (
+          <div
+            className={`mt-3 flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium ${
+              proposalFeedback.hasCreated
+                ? 'border-indigo-500/30 bg-indigo-500/10 text-indigo-800 dark:text-indigo-200'
+                : 'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-200'
+            }`}
+          >
+            <span>{proposalFeedback.message}</span>
+            <button
+              type="button"
+              onClick={() => setProposalFeedback(null)}
+              aria-label="Dismiss check feedback"
+              className="rounded p-0.5 opacity-70 hover:opacity-100 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
 
         <form onSubmit={(e) => void handleCreate(e)} className="mt-4 space-y-3 border-t border-slate-100 pt-4 dark:border-slate-800">
           <div className="grid gap-3 md:grid-cols-[12rem_1fr_auto] md:items-end">

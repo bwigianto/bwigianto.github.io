@@ -147,3 +147,85 @@ export function findSimilarTaggedItems(params: {
 
   return scored.slice(0, topK).map((entry) => entry.example);
 }
+
+const DEFAULT_MIN_TRIGGER_ITEMS = 6;
+const DEFAULT_MIN_CLUSTER_SIZE = 3;
+const DEFAULT_CLUSTER_SIMILARITY_THRESHOLD = 0.6;
+
+function compareIdsAsc(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+export function clusterNeedsReviewItems(
+  items: QueueItem[],
+  embeddingsMap: Map<string, Float32Array>,
+  opts?: {
+    minTriggerItems?: number;
+    minClusterSize?: number;
+    similarityThreshold?: number;
+    manualTrigger?: boolean;
+  },
+): QueueItem[][] {
+  const minTriggerItems = opts?.minTriggerItems ?? DEFAULT_MIN_TRIGGER_ITEMS;
+  const minClusterSize = opts?.minClusterSize ?? DEFAULT_MIN_CLUSTER_SIZE;
+  const similarityThreshold = opts?.similarityThreshold ?? DEFAULT_CLUSTER_SIMILARITY_THRESHOLD;
+  const manualTrigger = opts?.manualTrigger ?? false;
+
+  let pool = items.filter(
+    (item) => item.tagStatus === 'needs-review' && embeddingsMap.has(item.id),
+  );
+
+  if (!manualTrigger && pool.length < minTriggerItems) {
+    return [];
+  }
+  if (pool.length < minClusterSize) {
+    return [];
+  }
+
+  const clusters: QueueItem[][] = [];
+
+  while (pool.length >= minClusterSize) {
+    let bestCore: QueueItem | null = null;
+    let bestNeighbors: QueueItem[] = [];
+
+    for (let i = 0; i < pool.length; i += 1) {
+      const candidate = pool[i];
+      const candidateVector = embeddingsMap.get(candidate.id)!;
+      const neighbors: QueueItem[] = [];
+
+      for (let j = 0; j < pool.length; j += 1) {
+        if (i === j) continue;
+        const other = pool[j];
+        const otherVector = embeddingsMap.get(other.id)!;
+        if (cosineSimilarity(candidateVector, otherVector) >= similarityThreshold) {
+          neighbors.push(other);
+        }
+      }
+
+      if (
+        bestCore === null ||
+        neighbors.length > bestNeighbors.length ||
+        (neighbors.length === bestNeighbors.length &&
+          compareIdsAsc(candidate.id, bestCore.id) < 0)
+      ) {
+        bestCore = candidate;
+        bestNeighbors = neighbors;
+      }
+    }
+
+    if (!bestCore || bestNeighbors.length + 1 < minClusterSize) {
+      break;
+    }
+
+    bestNeighbors.sort((a, b) => compareIdsAsc(a.id, b.id));
+    const cluster = [bestCore, ...bestNeighbors];
+    clusters.push(cluster);
+
+    const assignedIds = new Set(cluster.map((item) => item.id));
+    pool = pool.filter((item) => !assignedIds.has(item.id));
+  }
+
+  return clusters;
+}

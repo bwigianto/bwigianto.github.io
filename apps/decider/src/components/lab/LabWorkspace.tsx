@@ -8,12 +8,13 @@ import {
 import { BlindSpotCards } from './BlindSpotCards';
 import { CrossTabExplorer } from './CrossTabExplorer';
 import { EffortAndDecisionOverview } from './EffortAndDecisionOverview';
+import { TagProposalBanner } from './TagProposalBanner';
 import { TaxonomyManager } from './TaxonomyManager';
 
 type LabSubTab = 'overview' | 'blind-spots' | 'cross-tab' | 'taxonomy';
 
 export function LabWorkspace() {
-  const { items, calibrations, tags, workspaceId } = useDecisions();
+  const { items, calibrations, tags, pendingTagProposals, workspaceId } = useDecisions();
   const [subTab, setSubTab] = useState<LabSubTab>('overview');
 
   const summary = useMemo(
@@ -42,7 +43,12 @@ export function LabWorkspace() {
       badge: insights.length > 0 ? insights.length : undefined,
     },
     { id: 'cross-tab', label: 'Cross-Tab Explorer', icon: BarChart3 },
-    { id: 'taxonomy', label: 'Taxonomy & Tags', icon: Tag },
+    {
+      id: 'taxonomy',
+      label: 'Taxonomy & Tags',
+      icon: Tag,
+      badge: pendingTagProposals.length > 0 ? pendingTagProposals.length : undefined,
+    },
   ];
 
   return (
@@ -91,7 +97,13 @@ export function LabWorkspace() {
                 <Icon className="w-3.5 h-3.5" />
                 <span>{tab.label}</span>
                 {tab.badge !== undefined && (
-                  <span className="ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                  <span
+                    className={`ml-0.5 px-1.5 py-0.2 rounded-full text-[10px] font-bold ${
+                      tab.id === 'taxonomy'
+                        ? 'bg-indigo-500/15 text-indigo-600 dark:text-indigo-300'
+                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    }`}
+                  >
                     {tab.badge}
                   </span>
                 )}
@@ -100,6 +112,9 @@ export function LabWorkspace() {
           })}
         </nav>
       </header>
+
+      {/* Pending Tag Proposals Banner */}
+      <TagProposalBanner />
 
       {/* Active Studio Panel */}
       {subTab === 'overview' && <EffortAndDecisionOverview summary={summary} />}

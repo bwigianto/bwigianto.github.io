@@ -3,6 +3,7 @@ import type { QueueItem, Tag } from '../../types/decision';
 import {
   EMBEDDING_MODEL_ID,
   QUERY_PREFIX,
+  clusterNeedsReviewItems,
   cosineSimilarity,
   findSimilarTaggedItems,
   formatItemForIntelligence,
@@ -233,5 +234,71 @@ describe('vectors intelligence utilities', () => {
     expect(
       findSimilarTaggedItems({ targetVector, items, tags: SAMPLE_TAGS, embeddings, topK: 2 }),
     ).toHaveLength(2);
+  });
+});
+
+describe('clusterNeedsReviewItems', () => {
+  it('requires 6+ needs-review items by default, allows 3+ when manualTrigger is true, and ignores non-needs-review items or missing embeddings', () => {
+    const items = [
+      makeItem({ id: 'nr-1', title: 'Prep lunches', tagStatus: 'needs-review' }),
+      makeItem({ id: 'nr-2', title: 'Cook dinner batch', tagStatus: 'needs-review' }),
+      makeItem({ id: 'nr-3', title: 'Grocery list', tagStatus: 'needs-review' }),
+      makeItem({ id: 'tagged-1', title: 'Already tagged meal', tagStatus: 'tagged' }),
+      makeItem({ id: 'pending-1', title: 'Pending meal', tagStatus: 'pending' }),
+      makeItem({ id: 'nr-no-vec', title: 'Needs review without embedding', tagStatus: 'needs-review' }),
+    ];
+
+    const embeddings = new Map<string, Float32Array>([
+      ['nr-1', new Float32Array([1, 0, 0])],
+      ['nr-2', new Float32Array([0.95, 0.31225, 0])],
+      ['nr-3', new Float32Array([0.9, 0.43589, 0])],
+      ['tagged-1', new Float32Array([1, 0, 0])],
+      ['pending-1', new Float32Array([1, 0, 0])],
+    ]);
+
+    // Auto trigger: only 3 eligible needs-review items (< 6)
+    expect(clusterNeedsReviewItems(items, embeddings)).toEqual([]);
+
+    // Manual trigger: 3 eligible items satisfy minClusterSize=3
+    const manualClusters = clusterNeedsReviewItems(items, embeddings, { manualTrigger: true });
+    expect(manualClusters).toHaveLength(1);
+    expect(manualClusters[0].map((item) => item.id).sort()).toEqual(['nr-1', 'nr-2', 'nr-3']);
+
+    // Manual trigger with fewer than minClusterSize (3) returns []
+    expect(
+      clusterNeedsReviewItems(items.slice(0, 2), embeddings, { manualTrigger: true }),
+    ).toEqual([]);
+  });
+
+  it('forms multiple clusters deterministically when 6+ needs-review items exist and breaks ties by item.id ascending', () => {
+    const items = [
+      // Cluster B listed first, identical density (3 items each, all pairwise >= 0.60)
+      makeItem({ id: 'z-3', title: 'Fix faucet', tagStatus: 'needs-review' }),
+      makeItem({ id: 'z-1', title: 'Patch drywall', tagStatus: 'needs-review' }),
+      makeItem({ id: 'z-2', title: 'Replace filter', tagStatus: 'needs-review' }),
+      // Cluster A listed later with smaller ids — should be emitted first on tie
+      makeItem({ id: 'a-2', title: 'Prep oats', tagStatus: 'needs-review' }),
+      makeItem({ id: 'a-3', title: 'Roast veggies', tagStatus: 'needs-review' }),
+      makeItem({ id: 'a-1', title: 'Buy spices', tagStatus: 'needs-review' }),
+      // Isolated outlier (cosine 0 with both clusters)
+      makeItem({ id: 'outlier', title: 'Renew passport', tagStatus: 'needs-review' }),
+    ];
+
+    const embeddings = new Map<string, Float32Array>([
+      ['a-1', new Float32Array([1, 0, 0, 0, 0])],
+      ['a-2', new Float32Array([0.95, 0.31225, 0, 0, 0])],
+      ['a-3', new Float32Array([0.92, 0.39192, 0, 0, 0])],
+      ['z-1', new Float32Array([0, 0, 1, 0, 0])],
+      ['z-2', new Float32Array([0, 0, 0.95, 0.31225, 0])],
+      ['z-3', new Float32Array([0, 0, 0.92, 0.39192, 0])],
+      ['outlier', new Float32Array([0, 0, 0, 0, 1])],
+    ]);
+
+    const clusters = clusterNeedsReviewItems(items, embeddings);
+    expect(clusters).toHaveLength(2);
+    expect(clusters[0][0].id).toBe('a-1');
+    expect(clusters[0].map((item) => item.id).sort()).toEqual(['a-1', 'a-2', 'a-3']);
+    expect(clusters[1][0].id).toBe('z-1');
+    expect(clusters[1].map((item) => item.id).sort()).toEqual(['z-1', 'z-2', 'z-3']);
   });
 });
