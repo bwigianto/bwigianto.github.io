@@ -263,4 +263,33 @@ describe('v4 IndexedDB storage layer', () => {
     await clearPersonalWorkspace();
     expect(await loadTagProposals()).toEqual([]);
   });
+
+  it('clears stale embeddings and tagProposals on importWorkspaceJson', async () => {
+    const dave = createDaveDemoDataset();
+    await saveQueueItem(dave.items[0]);
+    await saveEmbedding({
+      itemId: dave.items[0].id,
+      modelId: 'snowflake-arctic-embed-xs-q8',
+      textHash: 'stale-hash',
+      vector: new Float32Array([0.1, 0.2, 0.3]),
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    });
+    await saveTagProposals([
+      {
+        id: 'prop-stale',
+        suggestedName: 'stale-topic',
+        suggestedDefinition: 'Should be cleared on import.',
+        clusterItemIds: [dave.items[0].id],
+        sampleTitles: [dave.items[0].title],
+        createdAt: '2026-12-21T00:00:00.000Z',
+        status: 'pending',
+      },
+    ]);
+
+    const backup = await exportWorkspaceJson();
+    await importWorkspaceJson(backup);
+
+    expect(await loadAllEmbeddings()).toEqual([]);
+    expect(await loadTagProposals()).toEqual([]);
+  });
 });

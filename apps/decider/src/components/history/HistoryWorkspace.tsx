@@ -239,9 +239,18 @@ export function HistoryWorkspace() {
               aria-label="Filter by tag"
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-indigo-500 focus:outline-none dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
             >
-              <option value="all">All Tags</option>
+              <option
+                value="all"
+                className="bg-white text-black dark:bg-slate-950 dark:text-white"
+              >
+                All Tags
+              </option>
               {tags.map((tag) => (
-                <option key={tag.id} value={tag.id}>
+                <option
+                  key={tag.id}
+                  value={tag.id}
+                  className="bg-white text-black dark:bg-slate-950 dark:text-white"
+                >
                   {tag.name}
                 </option>
               ))}

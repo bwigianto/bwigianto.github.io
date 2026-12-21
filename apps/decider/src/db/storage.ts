@@ -241,9 +241,10 @@ export async function importWorkspaceJson(jsonString: string): Promise<Workspace
       : 1;
 
   const db = await getDb();
-  const tx = db.transaction(['items', 'calibrations', 'tags', 'kv'], 'readwrite');
+  const tx = db.transaction(['items', 'calibrations', 'embeddings', 'tags', 'kv'], 'readwrite');
   await tx.objectStore('items').clear();
   await tx.objectStore('calibrations').clear();
+  await tx.objectStore('embeddings').clear();
   await tx.objectStore('tags').clear();
 
   for (const item of parsed.items) {
@@ -259,6 +260,7 @@ export async function importWorkspaceJson(jsonString: string): Promise<Workspace
   }
   await tx.objectStore('kv').put(true, 'taxonomyInitialized');
   await tx.objectStore('kv').put(taxonomyVersion, 'taxonomyVersion');
+  await tx.objectStore('kv').delete('tagProposals');
   if (parsed.timerSettings) {
     await tx.objectStore('kv').put(parsed.timerSettings, 'timerSettings');
   }

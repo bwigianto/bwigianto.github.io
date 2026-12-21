@@ -12,7 +12,7 @@ export function TagProposalBanner() {
   const { pendingTagProposals, approveTagProposal, dismissTagProposal } = useDecisions();
 
   const [drafts, setDrafts] = useState<Record<string, ProposalDraft>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -41,7 +41,17 @@ export function TagProposalBanner() {
     }
   };
 
+  const setProposalBusy = (id: string, busy: boolean) => {
+    setBusyIds((prev) => {
+      const next = new Set(prev);
+      if (busy) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  };
+
   const handleApprove = async (proposal: TagProposal) => {
+    if (busyIds.has(proposal.id)) return;
     const draft = getDraft(proposal);
     const slug = normalizeTagSlug(draft.name);
     if (!slug) {
@@ -59,7 +69,7 @@ export function TagProposalBanner() {
       return;
     }
 
-    setBusyId(proposal.id);
+    setProposalBusy(proposal.id, true);
     setFeedback(null);
     setErrors((prev) => {
       const next = { ...prev };
@@ -81,12 +91,13 @@ export function TagProposalBanner() {
         [proposal.id]: error instanceof Error ? error.message : 'Unable to approve tag proposal.',
       }));
     } finally {
-      setBusyId(null);
+      setProposalBusy(proposal.id, false);
     }
   };
 
   const handleDismiss = async (proposal: TagProposal) => {
-    setBusyId(proposal.id);
+    if (busyIds.has(proposal.id)) return;
+    setProposalBusy(proposal.id, true);
     try {
       await dismissTagProposal(proposal.id);
       setDrafts((prev) => {
@@ -95,7 +106,7 @@ export function TagProposalBanner() {
         return next;
       });
     } finally {
-      setBusyId(null);
+      setProposalBusy(proposal.id, false);
     }
   };
 
@@ -118,7 +129,7 @@ export function TagProposalBanner() {
       {pendingTagProposals.map((proposal) => {
         const draft = getDraft(proposal);
         const slugPreview = normalizeTagSlug(draft.name);
-        const isBusy = busyId === proposal.id;
+        const isBusy = busyIds.has(proposal.id);
         const errorMessage = errors[proposal.id];
 
         return (

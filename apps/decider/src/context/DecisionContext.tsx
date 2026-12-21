@@ -200,6 +200,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const autoTagRunKeysRef = useRef<Set<string>>(new Set());
   const autoTagRunConfigKeyRef = useRef('');
   const proposalDiscoveryRunningRef = useRef(false);
+  const proposalMutationQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const lastAutoDiscoverySignatureRef = useRef<string>('');
+  const [embedRefreshTick, setEmbedRefreshTick] = useState(0);
 
   const personalItemsRef = useRef<QueueItem[]>(personalData.items);
   personalItemsRef.current = personalData.items;
@@ -235,15 +238,20 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     [personalData.items],
   );
 
-  const personalPendingKeys = useMemo(
+  const personalPendingSignature = useMemo(
     () =>
       personalData.items
         .filter((item) => item.tagStatus === 'pending')
         .map((item) => `${item.id}:${hashText(formatItemForIntelligence(item))}`)
-        .sort(),
+        .sort()
+        .join('|'),
     [personalData.items],
   );
-  const personalPendingSignature = personalPendingKeys.join('|');
+
+  const hasActivePersonalTags = useMemo(
+    () => personalData.tags.some((tag) => tag.active),
+    [personalData.tags],
+  );
 
   useEffect(() => {
     mountedRef.current = true;
@@ -351,7 +359,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         clearTimeout(timerId);
       }
     };
-  }, [isLoading, workspaceId, personalEmbeddingSignature]);
+  }, [isLoading, workspaceId, personalEmbeddingSignature, embedRefreshTick]);
 
   const embedderStatus = useMemo<EmbedderStatus>(
     () => ({
@@ -422,14 +430,24 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     [persistTagProposals],
   );
 
+  const runProposalMutation = useCallback(<T,>(operation: () => Promise<T>): Promise<T> => {
+    const result = proposalMutationQueueRef.current.then(operation, operation);
+    proposalMutationQueueRef.current = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }, []);
+
   useEffect(() => {
     if (isLoading || workspaceId !== 'personal') return;
     if (!isOnline || !llmConfig.apiKey.trim()) return;
-    if (!personalPendingSignature) return;
+    if (!hasActivePersonalTags || !personalPendingSignature) return;
 
+    const pendingKeys = personalPendingSignature.split('|');
     const currentConfigKey = `${llmConfig.modelId.trim()}::${llmConfig.apiKey.trim()}`;
     if (autoTagRunningRef.current) {
-      const hasNewPendingWork = personalPendingKeys.some(
+      const hasNewPendingWork = pendingKeys.some(
         (key) => !autoTagRunKeysRef.current.has(key),
       );
       if (hasNewPendingWork || currentConfigKey !== autoTagRunConfigKeyRef.current) {
@@ -440,7 +458,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
 
     autoTagRunningRef.current = true;
     autoTagRerunRequestedRef.current = false;
-    autoTagRunKeysRef.current = new Set(personalPendingKeys);
+    autoTagRunKeysRef.current = new Set(pendingKeys);
     autoTagRunConfigKeyRef.current = currentConfigKey;
 
     void (async () => {
@@ -509,14 +527,23 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
             setAutoTagTick((n) => n + 1);
           }
         }
-        const currentNeedsReview = personalItemsRef.current.filter(
-          (i) => i.tagStatus === 'needs-review',
-        ).length;
+        const needsReviewIds = personalItemsRef.current
+          .filter((i) => i.tagStatus === 'needs-review')
+          .map((i) => i.id)
+          .sort();
+        const currentNeedsReviewSignature = needsReviewIds.join('|');
         const onlineNow =
           typeof navigator === 'undefined'
             ? isOnlineRef.current
             : navigator.onLine && isOnlineRef.current;
-        if (currentNeedsReview >= 6 && onlineNow && llmConfigRef.current.apiKey.trim()) {
+        if (
+          needsReviewIds.length >= 6 &&
+          currentNeedsReviewSignature !== lastAutoDiscoverySignatureRef.current &&
+          !proposalDiscoveryRunningRef.current &&
+          onlineNow &&
+          llmConfigRef.current.apiKey.trim()
+        ) {
+          lastAutoDiscoverySignatureRef.current = currentNeedsReviewSignature;
           void runProposalDiscovery(false);
         }
       }
@@ -526,7 +553,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     workspaceId,
     isOnline,
     llmConfig,
-    personalPendingKeys,
+    hasActivePersonalTags,
     personalPendingSignature,
     autoTagTick,
     runProposalDiscovery,
@@ -543,6 +570,8 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       .then(([bundle, savedTheme, savedLlmConfig, savedProposals]) => {
         if (!active) return;
         personalItemsRef.current = bundle.items;
+        personalTagsRef.current = bundle.tags;
+        personalTaxonomyVersionRef.current = bundle.taxonomyVersion;
         tagProposalsRef.current = savedProposals;
         setPersonalData(bundle);
         setTheme(savedTheme);
@@ -596,8 +625,15 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resetCurrentDemo = useCallback(() => {
-    if (workspaceId === 'demo-dave') setDaveData(createDaveDemoDataset());
-    else if (workspaceId === 'demo-maya') setMayaData(createMayaDemoDataset());
+    if (workspaceId === 'demo-dave') {
+      const next = createDaveDemoDataset();
+      daveItemsRef.current = next.items;
+      setDaveData(next);
+    } else if (workspaceId === 'demo-maya') {
+      const next = createMayaDemoDataset();
+      mayaItemsRef.current = next.items;
+      setMayaData(next);
+    }
     setSelectedItemId(null);
   }, [workspaceId]);
 
@@ -655,10 +691,17 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         throw new Error('Tag definition cannot be empty.');
       }
 
+      const currentTags =
+        workspaceId === 'personal' ? personalTagsRef.current : currentBundle.tags;
+      const currentVersion =
+        workspaceId === 'personal'
+          ? personalTaxonomyVersionRef.current
+          : currentBundle.taxonomyVersion;
+
       const existingById = input.id
-        ? currentBundle.tags.find((t) => t.id === input.id)
+        ? currentTags.find((t) => t.id === input.id)
         : undefined;
-      const duplicate = currentBundle.tags.find(
+      const duplicate = currentTags.find(
         (t) => t.name === slug && t.id !== existingById?.id,
       );
       if (duplicate) {
@@ -668,7 +711,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       const defaultId = `tag-${slug}`;
       const id =
         existingById?.id ??
-        (currentBundle.tags.some((t) => t.id === defaultId)
+        (currentTags.some((t) => t.id === defaultId)
           ? `${defaultId}-${Date.now()}`
           : defaultId);
 
@@ -679,18 +722,22 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         active: input.active ?? existingById?.active ?? true,
         createdAt: existingById?.createdAt ?? new Date().toISOString(),
       };
-      const nextVersion = currentBundle.taxonomyVersion + 1;
+      const exists = currentTags.some((t) => t.id === nextTag.id);
+      const nextTags = exists
+        ? currentTags.map((t) => (t.id === nextTag.id ? nextTag : t))
+        : [...currentTags, nextTag];
+      const nextVersion = currentVersion + 1;
 
-      updateCurrentBundle((prev) => {
-        const exists = prev.tags.some((t) => t.id === nextTag.id);
-        return {
-          ...prev,
-          tags: exists
-            ? prev.tags.map((t) => (t.id === nextTag.id ? nextTag : t))
-            : [...prev.tags, nextTag],
-          taxonomyVersion: nextVersion,
-        };
-      });
+      if (workspaceId === 'personal') {
+        personalTagsRef.current = nextTags;
+        personalTaxonomyVersionRef.current = nextVersion;
+      }
+
+      updateCurrentBundle((prev) => ({
+        ...prev,
+        tags: nextTags,
+        taxonomyVersion: nextVersion,
+      }));
 
       if (workspaceId === 'personal') {
         await saveTag(nextTag);
@@ -704,14 +751,26 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
 
   const toggleTagActive = useCallback(
     async (tagId: string) => {
-      const target = currentBundle.tags.find((t) => t.id === tagId);
+      const currentTags =
+        workspaceId === 'personal' ? personalTagsRef.current : currentBundle.tags;
+      const currentVersion =
+        workspaceId === 'personal'
+          ? personalTaxonomyVersionRef.current
+          : currentBundle.taxonomyVersion;
+      const target = currentTags.find((t) => t.id === tagId);
       if (!target) return;
       const nextTag: Tag = { ...target, active: !target.active };
-      const nextVersion = currentBundle.taxonomyVersion + 1;
+      const nextTags = currentTags.map((t) => (t.id === tagId ? nextTag : t));
+      const nextVersion = currentVersion + 1;
+
+      if (workspaceId === 'personal') {
+        personalTagsRef.current = nextTags;
+        personalTaxonomyVersionRef.current = nextVersion;
+      }
 
       updateCurrentBundle((prev) => ({
         ...prev,
-        tags: prev.tags.map((t) => (t.id === tagId ? nextTag : t)),
+        tags: nextTags,
         taxonomyVersion: nextVersion,
       }));
 
@@ -725,7 +784,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
 
   const assignUserTag = useCallback(
     async (itemId: string, tagId: string) => {
-      const target = currentBundle.items.find((i) => i.id === itemId);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === itemId);
       if (!target) return;
       const exists = target.tags.some((t) => t.tagId === tagId);
       const nextTags = exists
@@ -737,12 +796,12 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         tagStatus: target.tagStatus === 'pending' ? 'tagged' : target.tagStatus,
       });
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const removeTagFromItem = useCallback(
     async (itemId: string, tagId: string) => {
-      const target = currentBundle.items.find((i) => i.id === itemId);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === itemId);
       if (!target) return;
       const nextTags = target.tags.filter((t) => t.tagId !== tagId);
       if (nextTags.length === target.tags.length) return;
@@ -751,7 +810,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         tags: nextTags,
       });
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const recordTimerWork = useCallback(
@@ -761,7 +820,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       completedPomoIncrement: number,
       wasOvertime = false,
     ) => {
-      const target = currentBundle.items.find((i) => i.id === itemId);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === itemId);
       if (!target) return;
       await upsertItem({
         ...target,
@@ -770,12 +829,14 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         overtimeCount: target.overtimeCount + (wasOvertime ? 1 : 0),
       });
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const spinOffBlockingDecision = useCallback(
     async (parentTaskId: string, decisionTitle: string, optionsLabels: string[]) => {
-      const parent = currentBundle.items.find((i) => i.id === parentTaskId);
+      const parent = getItemsRefForWorkspace(workspaceId).current.find(
+        (i) => i.id === parentTaskId,
+      );
       const nowIso = new Date().toISOString();
       const newDecision: QueueItem = {
         id: `dec-${Date.now()}`,
@@ -802,7 +863,10 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         parentTaskId,
         tags: parent ? parent.tags.map((t) => ({ tagId: t.tagId, source: 'ai' })) : [],
         tagStatus: 'pending',
-        taxonomyVersion: currentBundle.taxonomyVersion,
+        taxonomyVersion:
+          workspaceId === 'personal'
+            ? personalTaxonomyVersionRef.current
+            : currentBundle.taxonomyVersion,
         socialContext: parent?.socialContext ?? 'solo-private',
         bandwidth: parent?.bandwidth ?? 'normal',
         internalState: 'fear-wrong',
@@ -821,7 +885,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       setSelectedItemId(newDecision.id);
       return newDecision;
     },
-    [currentBundle.items, upsertItem],
+    [currentBundle.taxonomyVersion, getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const logBreakCalibration = useCallback(
@@ -836,7 +900,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       if (workspaceId === 'personal') await saveCalibrationLog(log);
 
       if (log.activeItemId) {
-        const target = currentBundle.items.find((i) => i.id === log.activeItemId);
+        const target = getItemsRefForWorkspace(workspaceId).current.find(
+          (i) => i.id === log.activeItemId,
+        );
         if (target) {
           const nextDragCauses =
             log.dragCause && !target.dragCauses.includes(log.dragCause)
@@ -860,12 +926,18 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         await upsertItem(options.newUnplannedItem);
       }
     },
-    [currentBundle.items, currentBundle.timerSettings.focusMinutes, updateCurrentBundle, upsertItem, workspaceId],
+    [
+      currentBundle.timerSettings.focusMinutes,
+      getItemsRefForWorkspace,
+      updateCurrentBundle,
+      upsertItem,
+      workspaceId,
+    ],
   );
 
   const completeTaskWithPulse = useCallback(
     async (id: string, finishQuality: TaskFinishQuality, note?: string) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       const nowIso = new Date().toISOString();
       await upsertItem({
@@ -879,7 +951,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       if (selectedItemId === id) setSelectedItemId(null);
       setCompletionTargetId(null);
     },
-    [currentBundle.items, selectedItemId, upsertItem],
+    [getItemsRefForWorkspace, selectedItemId, upsertItem, workspaceId],
   );
 
   const sealDecisionWithSnapshot = useCallback(
@@ -892,7 +964,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         predictedAnxietyOrUrgency: number;
       },
     ) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       const nowIso = new Date().toISOString();
       await upsertItem({
@@ -909,12 +981,12 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       if (selectedItemId === id) setSelectedItemId(null);
       setCompletionTargetId(null);
     },
-    [currentBundle.items, selectedItemId, upsertItem],
+    [getItemsRefForWorkspace, selectedItemId, upsertItem, workspaceId],
   );
 
   const parkItem = useCallback(
     async (id: string, parkedReason: string, unparkLabel: string, holdingReplyScript?: string) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       await upsertItem({
         ...target,
@@ -925,12 +997,12 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       });
       if (selectedItemId === id) setSelectedItemId(null);
     },
-    [currentBundle.items, selectedItemId, upsertItem],
+    [getItemsRefForWorkspace, selectedItemId, upsertItem, workspaceId],
   );
 
   const unparkItemToQueue = useCallback(
     async (id: string) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       await upsertItem({
         ...target,
@@ -938,24 +1010,24 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       });
       setSelectedItemId(id);
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const recordClosureRep = useCallback(
     async (id: string) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       await upsertItem({
         ...target,
         closureReps: (target.closureReps || 0) + 1,
       });
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const reopenCompletedItem = useCallback(
     async (id: string, newFactReason: string) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       await upsertItem({
         ...target,
@@ -966,12 +1038,12 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       setSelectedItemId(id);
       setActiveTab('focus');
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const submitOutcomeReview = useCallback(
     async (id: string, review: OutcomeReview) => {
-      const target = currentBundle.items.find((i) => i.id === id);
+      const target = getItemsRefForWorkspace(workspaceId).current.find((i) => i.id === id);
       if (!target) return;
       await upsertItem({
         ...target,
@@ -980,7 +1052,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       });
       setCheckInTargetId(null);
     },
-    [currentBundle.items, upsertItem],
+    [getItemsRefForWorkspace, upsertItem, workspaceId],
   );
 
   const updateTimerSettings = useCallback(async (settings: TimerSettings) => {
@@ -1024,102 +1096,108 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const result = await approveTagProposalAndBackfill({
-        proposalId,
-        name,
-        definition,
-        items: personalItemsRef.current,
-        tags: personalTagsRef.current,
-        taxonomyVersion: personalTaxonomyVersionRef.current,
-        proposals: tagProposalsRef.current,
-        llmConfig: llmConfigRef.current,
-        embedder: embedderClient,
-        llmProvider: geminiProvider,
-        loadEmbeddings: loadAllEmbeddings,
-        saveTag: async (savedTag) => {
-          const exists = personalTagsRef.current.some((t) => t.id === savedTag.id);
-          const nextTags = exists
-            ? personalTagsRef.current.map((t) => (t.id === savedTag.id ? savedTag : t))
-            : [...personalTagsRef.current, savedTag];
-          personalTagsRef.current = nextTags;
-          if (mountedRef.current) {
-            setPersonalData((prev) => ({
-              ...prev,
+      return runProposalMutation(async () => {
+        const result = await approveTagProposalAndBackfill({
+          proposalId,
+          name,
+          definition,
+          items: personalItemsRef.current,
+          tags: personalTagsRef.current,
+          taxonomyVersion: personalTaxonomyVersionRef.current,
+          proposals: tagProposalsRef.current,
+          llmConfig: llmConfigRef.current,
+          embedder: embedderClient,
+          llmProvider: geminiProvider,
+          loadEmbeddings: loadAllEmbeddings,
+          saveTag: async (savedTag) => {
+            const exists = personalTagsRef.current.some((t) => t.id === savedTag.id);
+            const nextTags = exists
+              ? personalTagsRef.current.map((t) => (t.id === savedTag.id ? savedTag : t))
+              : [...personalTagsRef.current, savedTag];
+            personalTagsRef.current = nextTags;
+            if (mountedRef.current) {
+              setPersonalData((prev) => ({
+                ...prev,
+                tags: nextTags,
+              }));
+            }
+            await saveTag(savedTag);
+          },
+          saveTaxonomyVersion: async (nextVersion) => {
+            personalTaxonomyVersionRef.current = nextVersion;
+            if (mountedRef.current) {
+              setPersonalData((prev) => ({
+                ...prev,
+                taxonomyVersion: nextVersion,
+              }));
+            }
+            await saveTaxonomyVersion(nextVersion);
+          },
+          saveProposals: persistTagProposals,
+          onItemBackfilled: async (updated, approvedTagId) => {
+            const latest = personalItemsRef.current.find((i) => i.id === updated.id);
+            if (!latest) return;
+
+            const approvedAssignment = updated.tags.find(
+              (t) => t.tagId === approvedTagId && t.source === 'ai',
+            );
+            const alreadyHasApprovedTag = latest.tags.some(
+              (existing) => existing.tagId === approvedTagId,
+            );
+            const nextTags =
+              approvedAssignment && !alreadyHasApprovedTag
+                ? [...latest.tags, approvedAssignment]
+                : latest.tags;
+            const nextStatus =
+              latest.tagStatus === 'needs-review' && updated.tagStatus === 'tagged'
+                ? 'tagged'
+                : latest.tagStatus;
+
+            const mergedItem: QueueItem = {
+              ...latest,
               tags: nextTags,
-            }));
-          }
-          await saveTag(savedTag);
-        },
-        saveTaxonomyVersion: async (nextVersion) => {
-          personalTaxonomyVersionRef.current = nextVersion;
-          if (mountedRef.current) {
-            setPersonalData((prev) => ({
-              ...prev,
-              taxonomyVersion: nextVersion,
-            }));
-          }
-          await saveTaxonomyVersion(nextVersion);
-        },
-        saveProposals: persistTagProposals,
-        onItemBackfilled: async (updated) => {
-          const latest = personalItemsRef.current.find((i) => i.id === updated.id);
-          if (!latest) return;
+              tagStatus: nextStatus,
+              taxonomyVersion: updated.taxonomyVersion,
+              updatedAt: updated.updatedAt,
+            };
 
-          const newTagAssignment = updated.tags.find(
-            (t) =>
-              t.source === 'ai' &&
-              !latest.tags.some((existing) => existing.tagId === t.tagId),
-          );
-          const nextTags = newTagAssignment
-            ? [...latest.tags, newTagAssignment]
-            : latest.tags;
-          const nextStatus =
-            latest.tagStatus === 'needs-review' && updated.tagStatus === 'tagged'
-              ? 'tagged'
-              : latest.tagStatus;
+            personalItemsRef.current = personalItemsRef.current.map((i) =>
+              i.id === mergedItem.id ? mergedItem : i,
+            );
+            if (mountedRef.current) {
+              setPersonalData((prev) => ({
+                ...prev,
+                items: prev.items.map((i) => (i.id === mergedItem.id ? mergedItem : i)),
+              }));
+            }
+            await saveQueueItem(mergedItem);
+          },
+          isOnline:
+            typeof navigator === 'undefined'
+              ? isOnlineRef.current
+              : navigator.onLine && isOnlineRef.current,
+        });
 
-          const mergedItem: QueueItem = {
-            ...latest,
-            tags: nextTags,
-            tagStatus: nextStatus,
-            taxonomyVersion: updated.taxonomyVersion,
-            updatedAt: updated.updatedAt,
-          };
-
-          personalItemsRef.current = personalItemsRef.current.map((i) =>
-            i.id === mergedItem.id ? mergedItem : i,
-          );
-          if (mountedRef.current) {
-            setPersonalData((prev) => ({
-              ...prev,
-              items: prev.items.map((i) => (i.id === mergedItem.id ? mergedItem : i)),
-            }));
-          }
-          await saveQueueItem(mergedItem);
-        },
-        isOnline:
-          typeof navigator === 'undefined'
-            ? isOnlineRef.current
-            : navigator.onLine && isOnlineRef.current,
+        return {
+          matchedCount: result.matchedCount,
+          message: result.message,
+        };
       });
-
-      return {
-        matchedCount: result.matchedCount,
-        message: result.message,
-      };
     },
-    [persistTagProposals, workspaceId],
+    [persistTagProposals, runProposalMutation, workspaceId],
   );
 
   const dismissTagProposal = useCallback(
     async (proposalId: string) => {
       if (workspaceId !== 'personal') return;
-      const next = tagProposalsRef.current.map((p) =>
-        p.id === proposalId ? { ...p, status: 'dismissed' as const } : p,
-      );
-      await persistTagProposals(next);
+      await runProposalMutation(async () => {
+        const next = tagProposalsRef.current.map((p) =>
+          p.id === proposalId ? { ...p, status: 'dismissed' as const } : p,
+        );
+        await persistTagProposals(next);
+      });
     },
-    [persistTagProposals, workspaceId],
+    [persistTagProposals, runProposalMutation, workspaceId],
   );
 
   const exportJson = useCallback(() => exportWorkspaceJson(), []);
@@ -1127,19 +1205,32 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   const importJson = useCallback(async (jsonString: string) => {
     const bundle = await importWorkspaceJson(jsonString);
     personalItemsRef.current = bundle.items;
+    personalTagsRef.current = bundle.tags;
+    personalTaxonomyVersionRef.current = bundle.taxonomyVersion;
+    tagProposalsRef.current = [];
+    lastAutoDiscoverySignatureRef.current = '';
+    setTagProposals([]);
+    setEmbedCounts({ embeddedCount: 0, totalCount: bundle.items.length });
+    setEmbedRefreshTick((n) => n + 1);
     setPersonalData(bundle);
     setWorkspaceIdState('personal');
   }, []);
 
   const resetPersonalData = useCallback(async () => {
     await clearPersonalWorkspace();
+    const resetTags = STARTER_TAGS.map((tag) => ({ ...tag }));
     personalItemsRef.current = [];
+    personalTagsRef.current = resetTags;
+    personalTaxonomyVersionRef.current = 1;
     tagProposalsRef.current = [];
+    lastAutoDiscoverySignatureRef.current = '';
     setTagProposals([]);
+    setEmbedCounts({ embeddedCount: 0, totalCount: 0 });
+    setEmbedRefreshTick((n) => n + 1);
     setPersonalData((prev) => ({
       items: [],
       calibrations: [],
-      tags: STARTER_TAGS.map((tag) => ({ ...tag })),
+      tags: resetTags,
       taxonomyVersion: 1,
       timerSettings: prev.timerSettings,
     }));

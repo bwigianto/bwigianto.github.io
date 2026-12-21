@@ -704,6 +704,64 @@ describe('discoverTagProposals', () => {
       ...existingProposals,
     ]);
   });
+
+  it('re-embeds stale needs-review embeddings and reports local embedding failure when all un-embedded items fail', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const items = [
+        makeItem({ id: 'nr-1', title: 'Prep lunches', tagStatus: 'needs-review' }),
+        makeItem({ id: 'nr-2', title: 'Cook dinners', tagStatus: 'needs-review' }),
+        makeItem({ id: 'nr-3', title: 'Buy groceries', tagStatus: 'needs-review' }),
+      ];
+
+      // Stale embedding for nr-1 (wrong textHash), missing for nr-2 and nr-3.
+      const staleEmbeddings: StoredEmbedding[] = [
+        {
+          itemId: 'nr-1',
+          modelId: EMBEDDING_MODEL_ID,
+          textHash: 'stale-hash',
+          vector: new Float32Array([1, 0, 0]),
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ];
+
+      const reembedHarness = makeDiscoverDeps({
+        items,
+        manualTrigger: true,
+        loadEmbeddings: vi.fn(async () => staleEmbeddings),
+        embedder: {
+          embedPassage: vi.fn(async () => new Float32Array([0, 1, 0])),
+        },
+        now: () => '2026-12-21T05:00:00.000Z',
+        createId: (slug, idx) => `prop-${slug}-${idx}`,
+      });
+
+      const reembedRes = await discoverTagProposals(reembedHarness.deps);
+      expect(reembedHarness.deps.embedder!.embedPassage).toHaveBeenCalledTimes(3);
+      expect(reembedHarness.saveEmbedding).toHaveBeenCalledTimes(3);
+      expect(reembedRes.createdProposals).toHaveLength(1);
+
+      // All un-embedded items fail -> clear local embedding failure message.
+      const failingHarness = makeDiscoverDeps({
+        items,
+        manualTrigger: true,
+        loadEmbeddings: vi.fn(async () => staleEmbeddings),
+        embedder: {
+          embedPassage: vi.fn(async () => {
+            throw new Error('Worker crashed');
+          }),
+        },
+      });
+
+      const failRes = await discoverTagProposals(failingHarness.deps);
+      expect(failRes.createdProposals).toEqual([]);
+      expect(failRes.skippedReason).toBe('no-clusters');
+      expect(failRes.message.toLowerCase()).toContain('local embedding failed');
+      expect(failRes.message).not.toContain('No similar clusters of 3+ needs-review items found yet.');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
 });
 
 function makeApproveDeps(overrides: Partial<ApproveTagProposalDeps> = {}) {
@@ -809,7 +867,7 @@ describe('approveTagProposalAndBackfill', () => {
       {
         itemId: 'cluster-1',
         modelId: EMBEDDING_MODEL_ID,
-        textHash: 'h1',
+        textHash: hashText(formatItemForIntelligence(clusterItems[0])),
         vector: new Float32Array([0, 1]),
         updatedAt: '2026-12-01T00:00:00.000Z',
       },
@@ -818,7 +876,7 @@ describe('approveTagProposalAndBackfill', () => {
       ...historyItems.map((item, idx) => ({
         itemId: item.id,
         modelId: EMBEDDING_MODEL_ID,
-        textHash: `hh-${idx}`,
+        textHash: hashText(formatItemForIntelligence(item)),
         // Cosine decreases monotonically with idx (1.0 down to ~0.46)
         vector: new Float32Array([1 - idx * 0.01, Math.sqrt(Math.max(0, 1 - (1 - idx * 0.01) ** 2))]),
         updatedAt: '2026-12-01T00:00:00.000Z',
@@ -888,6 +946,7 @@ describe('approveTagProposalAndBackfill', () => {
     // hist-00 already carries tag-meal-prep as source:'user' and is already 'tagged', so it should NOT be modified.
     expect(result.matchedCount).toBe(3);
     expect(harness.onItemBackfilled).toHaveBeenCalledTimes(3);
+    expect(harness.onItemBackfilled.mock.calls.every(([, tagId]) => tagId === 'tag-meal-prep')).toBe(true);
 
     const updatedById = new Map(
       harness.onItemBackfilled.mock.calls.map(([item]) => [item.id, item]),
@@ -924,7 +983,7 @@ describe('approveTagProposalAndBackfill', () => {
         {
           itemId: 'hist-other',
           modelId: EMBEDDING_MODEL_ID,
-          textHash: 'h-other',
+          textHash: hashText(formatItemForIntelligence(items[2])),
           vector: new Float32Array([1, 0]),
           updatedAt: '2026-12-01T00:00:00.000Z',
         },
@@ -956,5 +1015,71 @@ describe('approveTagProposalAndBackfill', () => {
     } finally {
       warnSpy.mockRestore();
     }
+  });
+
+  it('skips stale embeddings during backfill ranking while still unioning proposal.clusterItemIds', async () => {
+    const clusterItem = makeItem({
+      id: 'cluster-stale',
+      title: 'Cluster stale item',
+      tagStatus: 'needs-review',
+    });
+    const staleHistory = makeItem({
+      id: 'hist-stale',
+      title: 'Edited history item',
+      tagStatus: 'tagged',
+    });
+    const freshHistory = makeItem({
+      id: 'hist-fresh',
+      title: 'Fresh history item',
+      tagStatus: 'tagged',
+    });
+
+    const embeddings: StoredEmbedding[] = [
+      {
+        itemId: staleHistory.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: 'wrong-hash',
+        vector: new Float32Array([1, 0]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+      {
+        itemId: freshHistory.id,
+        modelId: EMBEDDING_MODEL_ID,
+        textHash: hashText(formatItemForIntelligence(freshHistory)),
+        vector: new Float32Array([0.8, 0.6]),
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      },
+    ];
+
+    const verifyBackfillBatch = vi.fn<
+      ApproveTagProposalDeps['llmProvider']['verifyBackfillBatch']
+    >(async (candidates) => {
+      expect(candidates.map((c) => c.id).sort()).toEqual(['cluster-stale', 'hist-fresh']);
+      return { matchingIds: ['cluster-stale'] };
+    });
+
+    const harness = makeApproveDeps({
+      items: [clusterItem, staleHistory, freshHistory],
+      proposals: [
+        {
+          id: 'prop-1',
+          suggestedName: 'meal-prep',
+          suggestedDefinition: 'Planning groceries and batch cooking.',
+          clusterItemIds: ['cluster-stale'],
+          sampleTitles: ['Cluster stale item'],
+          createdAt: '2026-12-21T02:00:00.000Z',
+          status: 'pending',
+        },
+      ],
+      loadEmbeddings: vi.fn(async () => embeddings),
+      llmProvider: { verifyBackfillBatch },
+    });
+
+    const result = await approveTagProposalAndBackfill(harness.deps);
+    expect(result.matchedCount).toBe(1);
+    expect(harness.onItemBackfilled).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'cluster-stale' }),
+      'tag-meal-prep',
+    );
   });
 });

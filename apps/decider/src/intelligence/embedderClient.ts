@@ -101,10 +101,12 @@ function createEmbedderClient(): EmbedderClient {
         if (!msg) return;
 
         if (msg.type === 'status') {
+          const shouldClearError =
+            (msg.state === 'downloading' || msg.state === 'ready') && msg.error === undefined;
           emitStatus({
             state: msg.state,
             progress: msg.progress,
-            error: msg.error,
+            error: shouldClearError ? undefined : msg.error,
           });
           return;
         }
@@ -124,6 +126,7 @@ function createEmbedderClient(): EmbedderClient {
         const message = event.message || 'Local embedding worker failed to load.';
         emitStatus({ state: 'error', progress: undefined, error: message });
         rejectAllPending(new Error(message));
+        instance.terminate();
         worker = null;
       };
 

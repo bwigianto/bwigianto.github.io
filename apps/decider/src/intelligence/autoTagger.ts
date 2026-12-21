@@ -348,16 +348,27 @@ export async function discoverTagProposals(
     console.warn('Tag proposal discovery failed to load embeddings.', error);
   }
 
+  const itemsById = new Map<string, QueueItem>();
+  for (const item of items) {
+    itemsById.set(item.id, item);
+  }
+
   const vectorMap = new Map<string, Float32Array>();
   for (const rec of storedEmbeddings) {
-    if (rec.vector.length > 0) {
+    if (rec.vector.length === 0) continue;
+    const item = itemsById.get(rec.itemId);
+    if (!item) continue;
+    if (rec.textHash === hashText(formatItemForIntelligence(item))) {
       vectorMap.set(rec.itemId, rec.vector);
     }
   }
 
+  let unembeddedNeedsReviewCount = 0;
+  let embedFailureCount = 0;
   if (embedder) {
     for (const item of needsReviewItems) {
       if (vectorMap.has(item.id)) continue;
+      unembeddedNeedsReviewCount += 1;
       try {
         const text = formatItemForIntelligence(item);
         const vector = await embedder.embedPassage(text);
@@ -379,8 +390,11 @@ export async function discoverTagProposals(
               );
             }
           }
+        } else {
+          embedFailureCount += 1;
         }
       } catch (embedError) {
+        embedFailureCount += 1;
         console.warn(
           `Tag proposal discovery could not embed item ${item.id}; skipping it from clustering.`,
           embedError,
@@ -397,6 +411,15 @@ export async function discoverTagProposals(
   });
 
   if (clusters.length === 0) {
+    if (unembeddedNeedsReviewCount > 0 && embedFailureCount === unembeddedNeedsReviewCount) {
+      return {
+        createdProposals: [],
+        allProposals: existingProposals,
+        skippedReason: 'no-clusters',
+        message:
+          'Local embedding failed for un-embedded needs-review items, so clusters could not be built. Check Local search status and try again.',
+      };
+    }
     return {
       createdProposals: [],
       allProposals: existingProposals,
@@ -494,7 +517,7 @@ export interface ApproveTagProposalDeps {
   saveTag: (tag: Tag) => Promise<void>;
   saveTaxonomyVersion: (version: number) => Promise<void>;
   saveProposals: (proposals: TagProposal[]) => Promise<void>;
-  onItemBackfilled: (updated: QueueItem) => Promise<void>;
+  onItemBackfilled: (updated: QueueItem, approvedTagId: string) => Promise<void>;
   isOnline?: boolean;
   maxCandidates?: number;
   now?: () => string;
@@ -635,7 +658,10 @@ export async function approveTagProposalAndBackfill(
 
     const vectorMap = new Map<string, Float32Array>();
     for (const rec of storedEmbeddings) {
-      if (rec.vector.length > 0) {
+      if (rec.vector.length === 0) continue;
+      const item = itemsById.get(rec.itemId);
+      if (!item) continue;
+      if (rec.textHash === hashText(formatItemForIntelligence(item))) {
         vectorMap.set(rec.itemId, rec.vector);
       }
     }
@@ -731,7 +757,7 @@ export async function approveTagProposalAndBackfill(
       updatedAt: backfilledAt,
     };
 
-    await onItemBackfilled(updatedItem);
+    await onItemBackfilled(updatedItem, newTag.id);
     matchedCount += 1;
   }
 
