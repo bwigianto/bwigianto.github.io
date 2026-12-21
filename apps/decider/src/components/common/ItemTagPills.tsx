@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, X } from 'lucide-react';
+import { Loader2, Plus, X } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
 import type { QueueItem } from '../../types/decision';
 
 interface ItemTagPillsProps {
   item: QueueItem;
+  isTagging?: boolean;
 }
 
-export function ItemTagPills({ item }: ItemTagPillsProps) {
-  const { tags, assignUserTag, removeTagFromItem } = useDecisions();
+export function ItemTagPills({ item, isTagging }: ItemTagPillsProps) {
+  const { tags, assignUserTag, removeTagFromItem, activeTaggingItemIds, hasLlmKey } =
+    useDecisions();
+  const showTagging = isTagging ?? (hasLlmKey && activeTaggingItemIds.includes(item.id));
   const [menuOpen, setMenuOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -87,6 +90,16 @@ export function ItemTagPills({ item }: ItemTagPillsProps) {
           </span>
         );
       })}
+
+      {showTagging && (
+        <span
+          role="status"
+          className="inline-flex items-center gap-1 rounded-full border border-indigo-400/30 bg-indigo-500/10 px-2 py-0.5 text-[10px] font-medium leading-tight text-indigo-600 dark:border-indigo-400/30 dark:bg-indigo-500/15 dark:text-indigo-300"
+        >
+          <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+          <span>Tagging…</span>
+        </span>
+      )}
 
       <div className="relative">
         <button

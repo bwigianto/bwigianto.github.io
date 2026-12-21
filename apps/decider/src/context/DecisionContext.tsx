@@ -14,17 +14,21 @@ import {
   exportWorkspaceJson,
   importWorkspaceJson,
   loadAllEmbeddings,
+  loadLlmConfig,
   loadPersonalWorkspaceData,
   loadThemePreference,
   saveCalibrationLog,
   saveEmbedding,
+  saveLlmConfig,
   saveQueueItem,
   saveTag,
   saveTaxonomyVersion,
   saveThemePreference,
   saveTimerSettings,
 } from '../db/storage';
+import { processPendingAutoTags } from '../intelligence/autoTagger';
 import { embedderClient, type EmbedderStatus } from '../intelligence/embedderClient';
+import { DEFAULT_LLM_CONFIG, geminiProvider, type LlmConfig } from '../intelligence/llm';
 import {
   EMBEDDING_MODEL_ID,
   formatItemForIntelligence,
@@ -61,6 +65,9 @@ interface DecisionContextValue {
   tags: Tag[];
   taxonomyVersion: number;
   timerSettings: TimerSettings;
+  llmConfig: LlmConfig;
+  hasLlmKey: boolean;
+  activeTaggingItemIds: string[];
   embedderStatus: EmbedderStatus;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
@@ -125,6 +132,7 @@ interface DecisionContextValue {
   reopenCompletedItem: (id: string, newFactReason: string) => Promise<void>;
   submitOutcomeReview: (id: string, review: OutcomeReview) => Promise<void>;
   updateTimerSettings: (settings: TimerSettings) => Promise<void>;
+  updateLlmConfig: (config: LlmConfig) => Promise<void>;
 
   exportJson: () => Promise<string>;
   importJson: (jsonString: string) => Promise<void>;
@@ -160,9 +168,41 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     embeddedCount: 0,
     totalCount: 0,
   });
+  const [llmConfig, setLlmConfig] = useState<LlmConfig>({ ...DEFAULT_LLM_CONFIG });
+  const [activeTaggingItemIds, setActiveTaggingItemIds] = useState<string[]>([]);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
+  const [autoTagTick, setAutoTagTick] = useState(0);
+
+  const mountedRef = useRef(true);
+  const autoTagRunningRef = useRef(false);
+  const autoTagRerunRequestedRef = useRef(false);
+  const autoTagRunKeysRef = useRef<Set<string>>(new Set());
+  const autoTagRunConfigKeyRef = useRef('');
 
   const personalItemsRef = useRef<QueueItem[]>(personalData.items);
   personalItemsRef.current = personalData.items;
+  const daveItemsRef = useRef<QueueItem[]>(daveData.items);
+  daveItemsRef.current = daveData.items;
+  const mayaItemsRef = useRef<QueueItem[]>(mayaData.items);
+  mayaItemsRef.current = mayaData.items;
+  const personalTagsRef = useRef<Tag[]>(personalData.tags);
+  personalTagsRef.current = personalData.tags;
+  const personalTaxonomyVersionRef = useRef<number>(personalData.taxonomyVersion);
+  personalTaxonomyVersionRef.current = personalData.taxonomyVersion;
+  const llmConfigRef = useRef<LlmConfig>(llmConfig);
+  llmConfigRef.current = llmConfig;
+  const isOnlineRef = useRef<boolean>(isOnline);
+  isOnlineRef.current = isOnline;
+
+  const hasLlmKey = Boolean(llmConfig.apiKey.trim());
+
+  const getItemsRefForWorkspace = useCallback((ws: WorkspaceId) => {
+    if (ws === 'personal') return personalItemsRef;
+    if (ws === 'demo-dave') return daveItemsRef;
+    return mayaItemsRef;
+  }, []);
 
   const personalEmbeddingSignature = useMemo(
     () =>
@@ -172,6 +212,40 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
         .join('|'),
     [personalData.items],
   );
+
+  const personalPendingKeys = useMemo(
+    () =>
+      personalData.items
+        .filter((item) => item.tagStatus === 'pending')
+        .map((item) => `${item.id}:${hashText(formatItemForIntelligence(item))}`)
+        .sort(),
+    [personalData.items],
+  );
+  const personalPendingSignature = personalPendingKeys.join('|');
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleOnline = () => {
+      setIsOnline(true);
+      setAutoTagTick((n) => n + 1);
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     return embedderClient.subscribeStatus(setWorkerEmbedderStatus);
@@ -273,12 +347,113 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (isLoading || workspaceId !== 'personal') return;
+    if (!isOnline || !llmConfig.apiKey.trim()) return;
+    if (!personalPendingSignature) return;
+
+    const currentConfigKey = `${llmConfig.modelId.trim()}::${llmConfig.apiKey.trim()}`;
+    if (autoTagRunningRef.current) {
+      const hasNewPendingWork = personalPendingKeys.some(
+        (key) => !autoTagRunKeysRef.current.has(key),
+      );
+      if (hasNewPendingWork || currentConfigKey !== autoTagRunConfigKeyRef.current) {
+        autoTagRerunRequestedRef.current = true;
+      }
+      return;
+    }
+
+    autoTagRunningRef.current = true;
+    autoTagRerunRequestedRef.current = false;
+    autoTagRunKeysRef.current = new Set(personalPendingKeys);
+    autoTagRunConfigKeyRef.current = currentConfigKey;
+
+    void (async () => {
+      try {
+        await processPendingAutoTags({
+          items: personalItemsRef.current,
+          tags: personalTagsRef.current,
+          taxonomyVersion: personalTaxonomyVersionRef.current,
+          llmConfig: llmConfigRef.current,
+          embedder: embedderClient,
+          llmProvider: geminiProvider,
+          loadEmbeddings: loadAllEmbeddings,
+          saveEmbedding,
+          isOnline:
+            typeof navigator === 'undefined'
+              ? isOnlineRef.current
+              : navigator.onLine && isOnlineRef.current,
+          onItemStart: (itemId) => {
+            if (mountedRef.current) {
+              setActiveTaggingItemIds([itemId]);
+            }
+          },
+          onItemTagged: async (updated) => {
+            const latest = personalItemsRef.current.find((i) => i.id === updated.id);
+            if (!latest) return;
+
+            const latestUserAssignments = latest.tags.filter((t) => t.source === 'user');
+            const latestUserTagIds = new Set(latestUserAssignments.map((t) => t.tagId));
+            const mergedTags = [
+              ...latestUserAssignments,
+              ...updated.tags.filter(
+                (t) => t.source === 'ai' && !latestUserTagIds.has(t.tagId),
+              ),
+            ];
+            const mergedItem: QueueItem = {
+              ...latest,
+              tags: mergedTags,
+              tagStatus:
+                formatItemForIntelligence(latest) !== formatItemForIntelligence(updated)
+                  ? 'pending'
+                  : updated.tagStatus,
+              taxonomyVersion: updated.taxonomyVersion,
+              updatedAt: updated.updatedAt,
+            };
+
+            personalItemsRef.current = personalItemsRef.current.map((i) =>
+              i.id === mergedItem.id ? mergedItem : i,
+            );
+            if (mountedRef.current) {
+              setPersonalData((prev) => ({
+                ...prev,
+                items: prev.items.map((i) => (i.id === mergedItem.id ? mergedItem : i)),
+              }));
+            }
+            await saveQueueItem(mergedItem);
+          },
+        });
+      } finally {
+        autoTagRunningRef.current = false;
+        autoTagRunKeysRef.current = new Set();
+        autoTagRunConfigKeyRef.current = '';
+        if (mountedRef.current) {
+          setActiveTaggingItemIds([]);
+          if (autoTagRerunRequestedRef.current) {
+            autoTagRerunRequestedRef.current = false;
+            setAutoTagTick((n) => n + 1);
+          }
+        }
+      }
+    })();
+  }, [
+    isLoading,
+    workspaceId,
+    isOnline,
+    llmConfig,
+    personalPendingKeys,
+    personalPendingSignature,
+    autoTagTick,
+  ]);
+
+  useEffect(() => {
     let active = true;
-    Promise.all([loadPersonalWorkspaceData(), loadThemePreference()])
-      .then(([bundle, savedTheme]) => {
+    Promise.all([loadPersonalWorkspaceData(), loadThemePreference(), loadLlmConfig()])
+      .then(([bundle, savedTheme, savedLlmConfig]) => {
         if (!active) return;
+        personalItemsRef.current = bundle.items;
         setPersonalData(bundle);
         setTheme(savedTheme);
+        setLlmConfig(savedLlmConfig);
         setIsLoading(false);
       })
       .catch(() => {
@@ -334,23 +509,37 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
 
   const upsertItem = useCallback(
     async (item: QueueItem) => {
-      const updated: QueueItem = { ...item, updatedAt: new Date().toISOString() };
+      const itemsRef = getItemsRefForWorkspace(workspaceId);
+      const existing = itemsRef.current.find((i) => i.id === item.id);
+      const shouldResetTagStatus =
+        existing !== undefined &&
+        formatItemForIntelligence(existing) !== formatItemForIntelligence(item);
+      const updated: QueueItem = {
+        ...item,
+        tagStatus: shouldResetTagStatus ? 'pending' : item.tagStatus,
+        updatedAt: new Date().toISOString(),
+      };
+      itemsRef.current = existing
+        ? itemsRef.current.map((i) => (i.id === updated.id ? updated : i))
+        : [updated, ...itemsRef.current];
       updateCurrentBundle((prev) => {
-        const exists = prev.items.some((i) => i.id === updated.id);
+        const existsInPrev = prev.items.some((i) => i.id === updated.id);
         return {
           ...prev,
-          items: exists
+          items: existsInPrev
             ? prev.items.map((i) => (i.id === updated.id ? updated : i))
             : [updated, ...prev.items],
         };
       });
       if (workspaceId === 'personal') await saveQueueItem(updated);
     },
-    [updateCurrentBundle, workspaceId],
+    [getItemsRefForWorkspace, updateCurrentBundle, workspaceId],
   );
 
   const removeItem = useCallback(
     async (id: string) => {
+      const itemsRef = getItemsRefForWorkspace(workspaceId);
+      itemsRef.current = itemsRef.current.filter((i) => i.id !== id);
       updateCurrentBundle((prev) => ({
         ...prev,
         items: prev.items.filter((i) => i.id !== id),
@@ -358,7 +547,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       if (selectedItemId === id) setSelectedItemId(null);
       if (workspaceId === 'personal') await deleteQueueItem(id);
     },
-    [selectedItemId, updateCurrentBundle, workspaceId],
+    [getItemsRefForWorkspace, selectedItemId, updateCurrentBundle, workspaceId],
   );
 
   const upsertTag = useCallback(
@@ -707,16 +896,29 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
     await saveTimerSettings(settings);
   }, []);
 
+  const updateLlmConfig = useCallback(async (config: LlmConfig) => {
+    const normalized: LlmConfig = {
+      provider: 'gemini',
+      modelId: config.modelId.trim() || DEFAULT_LLM_CONFIG.modelId,
+      apiKey: config.apiKey.trim(),
+    };
+    await saveLlmConfig(normalized);
+    llmConfigRef.current = normalized;
+    setLlmConfig(normalized);
+  }, []);
+
   const exportJson = useCallback(() => exportWorkspaceJson(), []);
 
   const importJson = useCallback(async (jsonString: string) => {
     const bundle = await importWorkspaceJson(jsonString);
+    personalItemsRef.current = bundle.items;
     setPersonalData(bundle);
     setWorkspaceIdState('personal');
   }, []);
 
   const resetPersonalData = useCallback(async () => {
     await clearPersonalWorkspace();
+    personalItemsRef.current = [];
     setPersonalData((prev) => ({
       items: [],
       calibrations: [],
@@ -740,6 +942,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       tags: currentBundle.tags,
       taxonomyVersion: currentBundle.taxonomyVersion,
       timerSettings: currentBundle.timerSettings,
+      llmConfig,
+      hasLlmKey,
+      activeTaggingItemIds,
       embedderStatus,
       theme,
       toggleTheme,
@@ -766,6 +971,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       reopenCompletedItem,
       submitOutcomeReview,
       updateTimerSettings,
+      updateLlmConfig,
       exportJson,
       importJson,
       resetPersonalData,
@@ -777,6 +983,9 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       isLoading,
       activeTab,
       currentBundle,
+      llmConfig,
+      hasLlmKey,
+      activeTaggingItemIds,
       embedderStatus,
       theme,
       toggleTheme,
@@ -800,6 +1009,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       reopenCompletedItem,
       submitOutcomeReview,
       updateTimerSettings,
+      updateLlmConfig,
       exportJson,
       importJson,
       resetPersonalData,
