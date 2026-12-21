@@ -13,9 +13,12 @@ import {
 const DB_NAME = 'decider-pomodoro-v4';
 const DB_VERSION = 1;
 
-export interface StoredEmbeddingRecord {
+export interface StoredEmbedding {
   itemId: string;
-  [key: string]: unknown;
+  modelId: string;
+  textHash: string;
+  vector: Float32Array;
+  updatedAt: string;
 }
 
 interface DeciderV4Schema extends DBSchema {
@@ -33,7 +36,7 @@ interface DeciderV4Schema extends DBSchema {
   };
   embeddings: {
     key: string;
-    value: StoredEmbeddingRecord;
+    value: StoredEmbedding;
   };
   kv: {
     key: string;
@@ -142,7 +145,26 @@ export async function saveQueueItem(item: QueueItem): Promise<void> {
 
 export async function deleteQueueItem(id: string): Promise<void> {
   const db = await getDb();
-  await db.delete('items', id);
+  const tx = db.transaction(['items', 'embeddings'], 'readwrite');
+  await tx.objectStore('items').delete(id);
+  await tx.objectStore('embeddings').delete(id);
+  await tx.done;
+}
+
+export async function loadAllEmbeddings(modelId?: string): Promise<StoredEmbedding[]> {
+  const db = await getDb();
+  const records = await db.getAll('embeddings');
+  return modelId ? records.filter((rec) => rec.modelId === modelId) : records;
+}
+
+export async function saveEmbedding(rec: StoredEmbedding): Promise<void> {
+  const db = await getDb();
+  await db.put('embeddings', rec);
+}
+
+export async function deleteEmbedding(itemId: string): Promise<void> {
+  const db = await getDb();
+  await db.delete('embeddings', itemId);
 }
 
 export async function saveTag(tag: Tag): Promise<void> {

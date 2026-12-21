@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
+import { EmbedderStatusPill } from '../common/EmbedderStatusPill';
 import { loadLlmConfig, saveLlmConfig } from '../../db/storage';
 import { playTimerChime } from '../../engine/focusEngine';
 import {
@@ -35,6 +36,7 @@ interface SettingsModalProps {
 export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
   const {
     timerSettings,
+    embedderStatus,
     updateTimerSettings,
     exportJson,
     importJson,
@@ -401,19 +403,22 @@ export function SettingsModal({ isOpen, onClose }: SettingsModalProps) {
 
           {/* Section 2: AI Auto-Tagging (BYOK) */}
           <section className="space-y-4 border-t border-slate-200 pt-5 dark:border-slate-800">
-            <div className="flex items-start gap-2.5">
-              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
-                <Sparkles className="h-4 w-4" />
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-300">
+                  <Sparkles className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                    AI Auto-Tagging (BYOK)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Your Gemini API key stays strictly in local browser IndexedDB and is excluded
+                    from JSON workspace backups.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  AI Auto-Tagging (BYOK)
-                </h3>
-                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Your Gemini API key stays strictly in local browser IndexedDB and is excluded
-                  from JSON workspace backups.
-                </p>
-              </div>
+              <EmbedderStatusPill status={embedderStatus} />
             </div>
 
             <div className="space-y-3">

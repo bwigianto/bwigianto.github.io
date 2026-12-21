@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -12,15 +13,23 @@ import {
   deleteQueueItem,
   exportWorkspaceJson,
   importWorkspaceJson,
+  loadAllEmbeddings,
   loadPersonalWorkspaceData,
   loadThemePreference,
   saveCalibrationLog,
+  saveEmbedding,
   saveQueueItem,
   saveTag,
   saveTaxonomyVersion,
   saveThemePreference,
   saveTimerSettings,
 } from '../db/storage';
+import { embedderClient, type EmbedderStatus } from '../intelligence/embedderClient';
+import {
+  EMBEDDING_MODEL_ID,
+  formatItemForIntelligence,
+  hashText,
+} from '../intelligence/vectors';
 import { createDaveDemoDataset, createMayaDemoDataset } from '../data/demoDatasets';
 import { computeCheckInDueDate, getTimeOfDayBucket } from '../engine/focusEngine';
 import {
@@ -52,6 +61,7 @@ interface DecisionContextValue {
   tags: Tag[];
   taxonomyVersion: number;
   timerSettings: TimerSettings;
+  embedderStatus: EmbedderStatus;
   theme: 'dark' | 'light';
   toggleTheme: () => void;
 
@@ -142,6 +152,119 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
   });
   const [daveData, setDaveData] = useState<WorkspaceDataBundle>(() => createDaveDemoDataset());
   const [mayaData, setMayaData] = useState<WorkspaceDataBundle>(() => createMayaDemoDataset());
+
+  const [workerEmbedderStatus, setWorkerEmbedderStatus] = useState<EmbedderStatus>(() =>
+    embedderClient.getStatus(),
+  );
+  const [embedCounts, setEmbedCounts] = useState<{ embeddedCount: number; totalCount: number }>({
+    embeddedCount: 0,
+    totalCount: 0,
+  });
+
+  const personalItemsRef = useRef<QueueItem[]>(personalData.items);
+  personalItemsRef.current = personalData.items;
+
+  const personalEmbeddingSignature = useMemo(
+    () =>
+      personalData.items
+        .map((item) => `${item.id}:${hashText(formatItemForIntelligence(item))}`)
+        .sort()
+        .join('|'),
+    [personalData.items],
+  );
+
+  useEffect(() => {
+    return embedderClient.subscribeStatus(setWorkerEmbedderStatus);
+  }, []);
+
+  useEffect(() => {
+    if (isLoading || workspaceId !== 'personal') {
+      return;
+    }
+
+    let cancelled = false;
+    let timerId: ReturnType<typeof setTimeout> | undefined;
+
+    const scheduleBackgroundEmbedding = async () => {
+      const itemsSnapshot = personalItemsRef.current;
+      let existingRecords = [] as Awaited<ReturnType<typeof loadAllEmbeddings>>;
+      try {
+        existingRecords = await loadAllEmbeddings(EMBEDDING_MODEL_ID);
+      } catch {
+        return;
+      }
+      if (cancelled) return;
+
+      const existingById = new Map(existingRecords.map((rec) => [rec.itemId, rec]));
+      let upToDateCount = 0;
+      const pending: Array<{ itemId: string; text: string; textHash: string }> = [];
+
+      for (const item of itemsSnapshot) {
+        const text = formatItemForIntelligence(item);
+        const textHash = hashText(text);
+        const existing = existingById.get(item.id);
+        if (existing && existing.textHash === textHash && existing.vector.length > 0) {
+          upToDateCount += 1;
+        } else {
+          pending.push({ itemId: item.id, text, textHash });
+        }
+      }
+
+      setEmbedCounts({ embeddedCount: upToDateCount, totalCount: itemsSnapshot.length });
+
+      if (pending.length === 0 || embedderClient.getStatus().state === 'unavailable') {
+        return;
+      }
+
+      timerId = setTimeout(() => {
+        void (async () => {
+          let embeddedSoFar = upToDateCount;
+          for (const entry of pending) {
+            if (cancelled) return;
+            try {
+              const vector = await embedderClient.embedPassage(entry.text);
+              if (cancelled) return;
+              await saveEmbedding({
+                itemId: entry.itemId,
+                modelId: EMBEDDING_MODEL_ID,
+                textHash: entry.textHash,
+                vector,
+                updatedAt: new Date().toISOString(),
+              });
+              embeddedSoFar += 1;
+              if (!cancelled) {
+                setEmbedCounts({
+                  embeddedCount: embeddedSoFar,
+                  totalCount: itemsSnapshot.length,
+                });
+              }
+            } catch {
+              // Degrade quietly when worker is unavailable or offline.
+              return;
+            }
+          }
+        })();
+      }, 1500);
+    };
+
+    void scheduleBackgroundEmbedding();
+
+    return () => {
+      cancelled = true;
+      if (timerId !== undefined) {
+        clearTimeout(timerId);
+      }
+    };
+  }, [isLoading, workspaceId, personalEmbeddingSignature]);
+
+  const embedderStatus = useMemo<EmbedderStatus>(
+    () => ({
+      ...workerEmbedderStatus,
+      embeddedCount: embedCounts.embeddedCount,
+      totalCount: embedCounts.totalCount,
+    }),
+    [workerEmbedderStatus, embedCounts],
+  );
 
   useEffect(() => {
     if (typeof navigator !== 'undefined') {
@@ -617,6 +740,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       tags: currentBundle.tags,
       taxonomyVersion: currentBundle.taxonomyVersion,
       timerSettings: currentBundle.timerSettings,
+      embedderStatus,
       theme,
       toggleTheme,
       selectedItemId,
@@ -653,6 +777,7 @@ export function DecisionProvider({ children }: { children: ReactNode }) {
       isLoading,
       activeTab,
       currentBundle,
+      embedderStatus,
       theme,
       toggleTheme,
       selectedItemId,
