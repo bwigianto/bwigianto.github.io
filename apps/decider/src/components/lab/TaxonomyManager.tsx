@@ -1,10 +1,12 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { Check, Pencil, Plus, Power, Tag as TagIcon, X } from 'lucide-react';
 import { useDecisions } from '../../context/DecisionContext';
+import { EmbedderStatusPill } from '../common/EmbedderStatusPill';
 import { normalizeTagSlug, type Tag } from '../../types/decision';
 
 export function TaxonomyManager() {
-  const { items, tags, taxonomyVersion, upsertTag, toggleTagActive } = useDecisions();
+  const { items, tags, taxonomyVersion, embedderStatus, upsertTag, toggleTagActive } =
+    useDecisions();
 
   const [newName, setNewName] = useState('');
   const [newDefinition, setNewDefinition] = useState('');
@@ -115,7 +117,8 @@ export function TaxonomyManager() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 text-xs font-semibold tabular-nums">
+          <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tabular-nums">
+            <EmbedderStatusPill status={embedderStatus} />
             <span className="rounded-full bg-emerald-500/15 px-2.5 py-1 text-emerald-700 dark:text-emerald-300">
               {activeCount} / {tags.length} active
             </span>

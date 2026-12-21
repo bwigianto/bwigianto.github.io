@@ -2,18 +2,23 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   clearPersonalWorkspace,
+  deleteEmbedding,
+  deleteQueueItem,
   deleteTag,
   exportWorkspaceJson,
   getDb,
   importWorkspaceJson,
+  loadAllEmbeddings,
   loadLlmConfig,
   loadPersonalWorkspaceData,
   resetDbConnectionForTests,
   saveCalibrationLog,
+  saveEmbedding,
   saveLlmConfig,
   saveQueueItem,
   saveTag,
   saveTaxonomyVersion,
+  type StoredEmbedding,
 } from '../../db/storage';
 import { DEFAULT_LLM_CONFIG } from '../../intelligence/llm';
 import { createDaveDemoDataset } from '../../data/demoDatasets';
@@ -73,7 +78,13 @@ describe('v4 IndexedDB storage layer', () => {
     expect(exported).not.toContain('secret-test-key');
     expect(exported).not.toContain('llmConfig');
 
-    await db.put('embeddings', { itemId: dave.items[0].id, vector: [0.1, 0.2] });
+    await saveEmbedding({
+      itemId: dave.items[0].id,
+      modelId: 'snowflake-arctic-embed-xs-q8',
+      textHash: 'abcd1234',
+      vector: new Float32Array([0.1, 0.2]),
+      updatedAt: '2026-12-21T00:00:00.000Z',
+    });
     await clearPersonalWorkspace();
     expect((await loadPersonalWorkspaceData()).items).toHaveLength(0);
     expect((await loadPersonalWorkspaceData()).tags).toHaveLength(9);
@@ -176,5 +187,47 @@ describe('v4 IndexedDB storage layer', () => {
       modelId: 'gemini-2.5-flash-lite',
       apiKey: secretKey,
     });
+  });
+
+  it('saves, filters, deletes Float32Array embeddings and removes them on deleteQueueItem', async () => {
+    const dave = createDaveDemoDataset();
+    const itemA = dave.items[0];
+    const itemB = dave.items[1];
+    await saveQueueItem(itemA);
+    await saveQueueItem(itemB);
+
+    const recA: StoredEmbedding = {
+      itemId: itemA.id,
+      modelId: 'snowflake-arctic-embed-xs-q8',
+      textHash: '1111aaaa',
+      vector: new Float32Array([0.25, 0.5, 0.75]),
+      updatedAt: '2026-12-21T01:00:00.000Z',
+    };
+    const recB: StoredEmbedding = {
+      itemId: itemB.id,
+      modelId: 'other-model',
+      textHash: '2222bbbb',
+      vector: new Float32Array([0.9, 0.1, 0.0]),
+      updatedAt: '2026-12-21T01:05:00.000Z',
+    };
+
+    await saveEmbedding(recA);
+    await saveEmbedding(recB);
+
+    const all = await loadAllEmbeddings();
+    expect(all).toHaveLength(2);
+
+    const filtered = await loadAllEmbeddings('snowflake-arctic-embed-xs-q8');
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].itemId).toBe(itemA.id);
+    expect(filtered[0].vector).toBeInstanceOf(Float32Array);
+    expect(Array.from(filtered[0].vector)).toEqual([0.25, 0.5, 0.75]);
+
+    await deleteEmbedding(itemB.id);
+    expect(await loadAllEmbeddings()).toHaveLength(1);
+
+    await deleteQueueItem(itemA.id);
+    expect((await loadPersonalWorkspaceData()).items.some((i) => i.id === itemA.id)).toBe(false);
+    expect(await loadAllEmbeddings()).toHaveLength(0);
   });
 });
