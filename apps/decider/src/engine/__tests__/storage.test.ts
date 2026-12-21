@@ -6,13 +6,16 @@ import {
   exportWorkspaceJson,
   getDb,
   importWorkspaceJson,
+  loadLlmConfig,
   loadPersonalWorkspaceData,
   resetDbConnectionForTests,
   saveCalibrationLog,
+  saveLlmConfig,
   saveQueueItem,
   saveTag,
   saveTaxonomyVersion,
 } from '../../db/storage';
+import { DEFAULT_LLM_CONFIG } from '../../intelligence/llm';
 import { createDaveDemoDataset } from '../../data/demoDatasets';
 import { STARTER_TAGS } from '../../types/decision';
 
@@ -133,5 +136,45 @@ describe('v4 IndexedDB storage layer', () => {
     expect(restored.tags).toHaveLength(9);
     expect(restored.taxonomyVersion).toBe(1);
     expect(await db.get('kv', 'llmConfig')).toEqual({ apiKey: 'keep-my-key' });
+  });
+
+  it('persists llmConfig locally, excludes API key from JSON exports, and preserves it across backup imports', async () => {
+    expect(await loadLlmConfig()).toEqual(DEFAULT_LLM_CONFIG);
+
+    const secretKey = 'AIzaLocalOnlyFamilyKey';
+    await saveLlmConfig({
+      provider: 'gemini',
+      modelId: 'gemini-2.5-flash-lite',
+      apiKey: secretKey,
+    });
+
+    expect(await loadLlmConfig()).toEqual({
+      provider: 'gemini',
+      modelId: 'gemini-2.5-flash-lite',
+      apiKey: secretKey,
+    });
+
+    const dave = createDaveDemoDataset();
+    await saveQueueItem(dave.items[0]);
+
+    const exported = await exportWorkspaceJson();
+    expect(exported).not.toContain(secretKey);
+    expect(exported).not.toContain('llmConfig');
+
+    const backupWithInjectedKey = JSON.stringify({
+      ...JSON.parse(exported),
+      llmConfig: {
+        provider: 'gemini',
+        modelId: 'evil-model',
+        apiKey: 'should-not-overwrite',
+      },
+    });
+
+    await importWorkspaceJson(backupWithInjectedKey);
+    expect(await loadLlmConfig()).toEqual({
+      provider: 'gemini',
+      modelId: 'gemini-2.5-flash-lite',
+      apiKey: secretKey,
+    });
   });
 });
