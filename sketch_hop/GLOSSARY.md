@@ -39,7 +39,7 @@ _Avoid_: Doodle, coin, orb, gem
 ### Boost
 
 **Boost Ring**:
-A segmented circular meter around the active **Character** (usually five segments, or four for faster-charging **Traits**) that fills without decaying as **Stars** are collected and triggers a **Boost Dash** when full.
+A segmented circular meter around the active **Character** (typically eight segments, or six to seven for faster-charging **Traits**) that fills without decaying as **Stars** are collected and triggers a **Boost Dash** when full.
 _Avoid_: Mana bar, combo meter, energy gauge
 
 **Boost Dash**:

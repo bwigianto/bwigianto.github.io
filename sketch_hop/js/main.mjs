@@ -21,6 +21,7 @@ async function init() {
   const startBtn = document.getElementById('start-btn');
   const replayBtn = document.getElementById('replay-btn');
   const switchCharBtn = document.getElementById('switch-char-btn');
+  const selectedTraitLine = document.getElementById('selected-trait-line');
   const controlHint = document.getElementById('control-hint');
   const scoreEl = document.getElementById('score-display');
   const bestEl = document.getElementById('best-display');
@@ -71,7 +72,7 @@ async function init() {
     if (!boostEl) return;
     const ch = currentCharacter();
     const hex = ch.accentColor || '#0ea5e9';
-    const max = maxSegs || ch.trait.boostSegments || 5;
+    const max = maxSegs || ch.trait.boostSegments || 8;
     if (dashTimer > 0) {
       boostEl.textContent = '\u26A1 DASH!';
       boostEl.style.backgroundColor = hex;
@@ -92,7 +93,7 @@ async function init() {
     activeName.textContent = ch.name;
     bestEl.textContent = String(overallBest);
     const st = sim ? sim.getState() : null;
-    updateBoostUI(st ? st.boostRing : 0, st ? st.maxBoostSegments : ch.trait.boostSegments || 5, st ? st.dashTimer : 0);
+    updateBoostUI(st ? st.boostRing : 0, st ? st.maxBoostSegments : ch.trait.boostSegments || 8, st ? st.dashTimer : 0);
   }
 
   function renderCharacterPicker() {
@@ -119,17 +120,16 @@ async function init() {
       }
 
       card.innerHTML = `
-        <div class="w-16 h-20 flex items-center justify-center">
+        <div class="w-12 h-14 sm:w-14 sm:h-16 flex items-center justify-center">
           <img src="${ch.sprite}" alt="${ch.name}" class="max-w-full max-h-full object-contain drop-shadow-sm select-none pointer-events-none" />
         </div>
         <div class="text-center w-full">
-          <div class="font-black text-[#3a2218] text-xs sm:text-sm leading-tight">${ch.name}</div>
-          <div class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-bold border border-black/10" style="background:${hex}20; color:${hex}">
-            <span class="w-2 h-2 rounded-full inline-block" style="background:${hex}"></span>
-            ${ch.trait.name}
+          <div class="font-black text-[#3a2218] text-[11px] sm:text-xs leading-tight truncate">${ch.name}</div>
+          <div class="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border border-black/10 max-w-full truncate" style="background:${hex}20; color:${hex}">
+            <span class="w-1.5 h-1.5 rounded-full inline-block flex-none" style="background:${hex}"></span>
+            <span class="truncate">${ch.trait.name}</span>
           </div>
-          <div class="text-[10px] font-semibold text-slate-600 mt-1 leading-tight">${ch.trait.summary}</div>
-          <div class="text-[10px] font-bold text-amber-900/60 mt-1">Best: ${charBest}</div>
+          <div class="text-[9px] font-bold text-amber-900/60 mt-0.5">Best: ${charBest}</div>
         </div>
       `;
 
@@ -149,6 +149,9 @@ async function init() {
     });
 
     const active = currentCharacter();
+    if (selectedTraitLine) {
+      selectedTraitLine.innerHTML = `<span class="inline-block w-2.5 h-2.5 rounded-full mr-1.5 align-middle" style="background:${active.accentColor}"></span><span>${active.name} — ${active.trait.name}:</span> <span class="font-semibold text-slate-700">${active.trait.summary}</span>`;
+    }
     if (active.trait.airAction === 'glide') {
       controlHint.textContent = 'Tap anywhere to Jump \u00B7 Hold mid-air to Glide!';
     } else if (active.trait.airAction === 'triple-hop') {

@@ -3,7 +3,7 @@
     "red": { "label": "Red Star", "hex": "#ef4444", "points": 25, "boost": 1 },
     "blue": { "label": "Blue Star", "hex": "#3b82f6", "points": 50, "boost": 1 },
     "green": { "label": "Green Star", "hex": "#22c55e", "points": 125, "boost": 2 },
-    "rainbow": { "label": "Rainbow Star", "hex": "#a855f7", "points": 250, "boost": 5, "jumping": true }
+    "rainbow": { "label": "Rainbow Star", "hex": "#a855f7", "points": 250, "boost": 8, "jumping": true }
   },
   "characters": [
     {
@@ -14,16 +14,16 @@
       "sprite": "sketch_hop/characters/uncle-bryan.png",
       "trait": {
         "name": "Bouncy",
-        "summary": "+25% Higher Jumps · Double-Hop",
+        "summary": "+22% Higher Jumps · Double-Hop",
         "airAction": "double-hop",
         "maxAirHops": 1,
-        "jumpMultiplier": 1.25,
+        "jumpMultiplier": 1.22,
         "gravityMultiplier": 1.0,
         "glideGravityMultiplier": 1.0,
         "speedMultiplier": 1.0,
         "magnetRadius": 0,
         "pooResistance": 1.0,
-        "boostSegments": 5
+        "boostSegments": 8
       }
     },
     {
@@ -34,16 +34,16 @@
       "sprite": "sketch_hop/characters/aunt-dave.png",
       "trait": {
         "name": "Floaty",
-        "summary": "Low Gravity · Hold to Glide",
+        "summary": "Low Gravity · Silky Hold-to-Glide",
         "airAction": "glide",
         "maxAirHops": 0,
         "jumpMultiplier": 1.0,
-        "gravityMultiplier": 0.65,
-        "glideGravityMultiplier": 0.28,
+        "gravityMultiplier": 0.68,
+        "glideGravityMultiplier": 0.26,
         "speedMultiplier": 1.0,
         "magnetRadius": 0,
         "pooResistance": 1.0,
-        "boostSegments": 5
+        "boostSegments": 8
       }
     },
     {
@@ -57,13 +57,13 @@
         "summary": "Pulls Nearby Stars In · Double-Hop",
         "airAction": "double-hop",
         "maxAirHops": 1,
-        "jumpMultiplier": 1.05,
+        "jumpMultiplier": 0.98,
         "gravityMultiplier": 1.0,
         "glideGravityMultiplier": 1.0,
         "speedMultiplier": 1.0,
-        "magnetRadius": 155,
+        "magnetRadius": 125,
         "pooResistance": 1.0,
-        "boostSegments": 5
+        "boostSegments": 8
       }
     },
     {
@@ -74,16 +74,16 @@
       "sprite": "sketch_hop/characters/paa-paa.png",
       "trait": {
         "name": "Sturdy Belly",
-        "summary": "Half Poo Slip · 4⚡ Fast Boost · Glide",
+        "summary": "Half Poo Slip · Fast 6⚡ Boost · Glide",
         "airAction": "glide",
         "maxAirHops": 0,
-        "jumpMultiplier": 1.05,
-        "gravityMultiplier": 0.85,
-        "glideGravityMultiplier": 0.36,
+        "jumpMultiplier": 1.02,
+        "gravityMultiplier": 0.88,
+        "glideGravityMultiplier": 0.38,
         "speedMultiplier": 1.0,
         "magnetRadius": 0,
         "pooResistance": 0.5,
-        "boostSegments": 4
+        "boostSegments": 6
       }
     },
     {
@@ -96,16 +96,160 @@
       "drawHeight": 94,
       "trait": {
         "name": "Cat Pounce",
-        "summary": "+20% Fast Sprint · Triple-Hop!",
+        "summary": "+18% Fast Cat Sprint · Triple-Hop!",
         "airAction": "triple-hop",
         "maxAirHops": 2,
-        "jumpMultiplier": 1.05,
+        "jumpMultiplier": 0.94,
         "gravityMultiplier": 1.0,
         "glideGravityMultiplier": 1.0,
-        "speedMultiplier": 1.2,
+        "speedMultiplier": 1.18,
         "magnetRadius": 0,
         "pooResistance": 1.0,
-        "boostSegments": 5
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "everett",
+      "name": "Everett",
+      "artist": "Violet",
+      "accentColor": "#16a34a",
+      "sprite": "sketch_hop/characters/everett.png",
+      "trait": {
+        "name": "Spring King",
+        "summary": "+18% Super Springs · Higher Jumps",
+        "airAction": "double-hop",
+        "maxAirHops": 1,
+        "jumpMultiplier": 1.08,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "springMultiplier": 1.18,
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "gabby",
+      "name": "Gabby",
+      "artist": "Violet",
+      "accentColor": "#06b6d4",
+      "sprite": "sketch_hop/characters/gabby.png",
+      "trait": {
+        "name": "Turbo Dash",
+        "summary": "+40% Longer Boost Dash · 7⚡ Ring",
+        "airAction": "double-hop",
+        "maxAirHops": 1,
+        "jumpMultiplier": 1.02,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "boostDurationMultiplier": 1.4,
+        "boostSegments": 7
+      }
+    },
+    {
+      "id": "grandma",
+      "name": "Grandma",
+      "artist": "Violet",
+      "accentColor": "#ec4899",
+      "sprite": "sketch_hop/characters/grandma.png",
+      "trait": {
+        "name": "Golden Touch",
+        "summary": "+20% Star Points · Gentle Glide",
+        "airAction": "glide",
+        "maxAirHops": 0,
+        "jumpMultiplier": 1.0,
+        "gravityMultiplier": 0.78,
+        "glideGravityMultiplier": 0.32,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "starScoreMultiplier": 1.2,
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "violet",
+      "name": "Violet",
+      "artist": "Violet",
+      "accentColor": "#eab308",
+      "sprite": "sketch_hop/characters/violet.png",
+      "trait": {
+        "name": "Sketch Artist",
+        "summary": "Triple-Hop · Mini Star Magnet",
+        "airAction": "triple-hop",
+        "maxAirHops": 2,
+        "jumpMultiplier": 1.0,
+        "gravityMultiplier": 1.0,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 85,
+        "pooResistance": 1.0,
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "mom",
+      "name": "Mom",
+      "artist": "Violet",
+      "accentColor": "#f97316",
+      "sprite": "sketch_hop/characters/mom.png",
+      "trait": {
+        "name": "Swift Glide",
+        "summary": "+12% Speed · Fast Poo Recovery · Glide",
+        "airAction": "glide",
+        "maxAirHops": 0,
+        "jumpMultiplier": 1.0,
+        "gravityMultiplier": 0.82,
+        "glideGravityMultiplier": 0.3,
+        "speedMultiplier": 1.12,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "recoveryMultiplier": 1.8,
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "dad",
+      "name": "Dad",
+      "artist": "Violet",
+      "accentColor": "#dc2626",
+      "sprite": "sketch_hop/characters/dad.png",
+      "trait": {
+        "name": "Heavy Hitter",
+        "summary": "65% Poo Shield · Big Power Jump",
+        "airAction": "double-hop",
+        "maxAirHops": 1,
+        "jumpMultiplier": 1.15,
+        "gravityMultiplier": 1.08,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 1.0,
+        "magnetRadius": 0,
+        "pooResistance": 0.35,
+        "boostSegments": 8
+      }
+    },
+    {
+      "id": "autumn",
+      "name": "Autumn",
+      "artist": "Violet",
+      "accentColor": "#6366f1",
+      "sprite": "sketch_hop/characters/autumn.png",
+      "trait": {
+        "name": "Feather Hop",
+        "summary": "Floaty Triple-Hop · 7⚡ Boost Ring",
+        "airAction": "triple-hop",
+        "maxAirHops": 2,
+        "jumpMultiplier": 0.96,
+        "gravityMultiplier": 0.8,
+        "glideGravityMultiplier": 1.0,
+        "speedMultiplier": 0.94,
+        "magnetRadius": 0,
+        "pooResistance": 1.0,
+        "boostSegments": 7
       }
     }
   ]

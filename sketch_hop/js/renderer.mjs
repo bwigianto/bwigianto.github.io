@@ -63,18 +63,19 @@ export function createRenderer(canvas, { manifest }) {
         spawnBurst(ev.screenX, ev.y - 14, '#34d399', 13, 195);
         spawnPopup(ev.screenX, ev.y - 48, 'BOING! \u2B06', '#059669');
       } else if (ev.type === 'star-collect') {
+        const pts = ev.points ?? 0;
         if (ev.tier === 'rainbow') {
           RAINBOW_COLORS.forEach((c) => spawnBurst(ev.screenX, ev.y, c, 4, 240));
-          spawnPopup(ev.screenX, ev.y - 28, '+250 \u26A1DASH!', '#9333ea');
+          spawnPopup(ev.screenX, ev.y - 28, `+${pts} \u26A1DASH!`, '#9333ea');
         } else if (ev.tier === 'green') {
           spawnBurst(ev.screenX, ev.y, '#22c55e', 13, 190);
-          spawnPopup(ev.screenX, ev.y - 26, '+125 \u26A1\u26A1', '#15803d');
+          spawnPopup(ev.screenX, ev.y - 26, `+${pts} \u26A1\u26A1`, '#15803d');
         } else if (ev.tier === 'blue') {
           spawnBurst(ev.screenX, ev.y, '#3b82f6', 9, 155);
-          spawnPopup(ev.screenX, ev.y - 22, `+50 \u26A1${ev.ring}/${ev.maxRing}`, '#2563eb');
+          spawnPopup(ev.screenX, ev.y - 22, `+${pts} \u26A1${ev.ring}/${ev.maxRing}`, '#2563eb');
         } else {
           spawnBurst(ev.screenX, ev.y, '#ef4444', 7, 130);
-          spawnPopup(ev.screenX, ev.y - 20, `+25`, '#dc2626');
+          spawnPopup(ev.screenX, ev.y - 20, `+${pts}`, '#dc2626');
         }
       } else if (ev.type === 'boost-dash') {
         spawnBurst(ev.screenX, ev.y, ev.color || accentHex, 24, 280);
@@ -594,10 +595,10 @@ export function createRenderer(canvas, { manifest }) {
       });
     }
 
-    // Segmented Boost Ring (4 segments for Paa paa, 5 for others)
+    // Segmented Boost Ring (typically 8 segments, 6–7 for faster-charging traits)
     const ringR = 54;
-    const totalSegs = state.maxBoostSegments || 5;
-    const gap = 0.18;
+    const totalSegs = state.maxBoostSegments || 8;
+    const gap = totalSegs >= 7 ? 0.13 : 0.16;
     const segSpan = (Math.PI * 2 - gap * totalSegs) / totalSegs;
     ctx.save();
     ctx.translate(cx, cy);

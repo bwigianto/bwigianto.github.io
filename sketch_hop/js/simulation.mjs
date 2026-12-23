@@ -26,8 +26,10 @@ const BOOST_POST_INVULN = 0.6;
 const BOOST_LANDING_WINDOW = 0.45;
 const STAR_RADIUS = 20;
 const STAR_COLLECT_RADIUS = 30;
-const RAINBOW_HOP_AMP = 48;
-const RAINBOW_HOP_FREQ = 4.2;
+const RAINBOW_HOP_AMP = 68;
+const RAINBOW_HOP_FREQ = 5.4;
+const RAINBOW_SWAY_AMP = 24;
+const RAINBOW_SWAY_FREQ = 2.8;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -66,8 +68,9 @@ export function createSimulation({
   const width = clamp(Math.round(viewport.width || 640), 420, 1000);
   const height = VIRTUAL_HEIGHT;
   const anchorX = Math.round(width * 0.28);
-  const maxBoostSegments = characterDef.trait.boostSegments || 5;
+  const maxBoostSegments = characterDef.trait.boostSegments || 8;
   const maxAirHops = resolveMaxAirHops(characterDef.trait);
+  const dashDuration = BOOST_DURATION * (characterDef.trait.boostDurationMultiplier ?? 1.0);
 
   const state = {
     status: 'playing',
@@ -137,6 +140,7 @@ export function createSimulation({
     return {
       id: nextId('st'),
       x: Math.round(x),
+      baseX: Math.round(x),
       y: Math.round(y),
       baseY: Math.round(y),
       tier,
@@ -154,11 +158,11 @@ export function createSimulation({
       y: 450,
       cleared: true,
     });
-    // Welcoming Red & Blue star trail on the opening runway
-    state.stars.push(makeStar(anchorX + 185, 405, 'red'));
-    state.stars.push(makeStar(anchorX + 255, 405, 'red'));
-    state.stars.push(makeStar(anchorX + 325, 365, 'blue'));
-    // Friendly starter Spring launching right into a Green Star so players learn Springs immediately
+    // Starter Red & Blue stars sit above passive walking height so players must jump
+    state.stars.push(makeStar(anchorX + 190, 348, 'red'));
+    state.stars.push(makeStar(anchorX + 265, 348, 'red'));
+    state.stars.push(makeStar(anchorX + 340, 308, 'blue'));
+    // Friendly starter Spring launching right into a high Green Star
     state.springs.push({
       id: nextId('sp'),
       x: 520,
@@ -167,7 +171,7 @@ export function createSimulation({
       cooldown: 0,
       bounceAnim: 0,
     });
-    state.stars.push(makeStar(605, 225, 'green'));
+    state.stars.push(makeStar(635, 188, 'green'));
     generatedUntilX = 640;
     chunkIndex = 1;
     fillHorizon();
@@ -210,33 +214,34 @@ export function createSimulation({
       cleared: false,
     });
 
-    // Star arc across the gap (Red along low path, Blue at apex)
-    if (rng() < 0.85) {
-      const arcCount = easyOpening ? 2 : 3;
-      const apexY = Math.min(prev.y, platY) - (62 + rng() * 32);
+    // Higher, leaner star arcs across gaps (1–2 stars so Boost takes skill)
+    if (rng() < 0.72) {
+      const arcCount = rng() < 0.55 ? 2 : 1;
+      const apexY = Math.min(prev.y, platY) - (108 + rng() * 44);
       for (let i = 0; i < arcCount; i++) {
-        const frac = (i + 1) / (arcCount + 1);
-        const isApex = Math.abs(frac - 0.5) < 0.2;
+        const frac = arcCount === 1 ? 0.5 : (i + 1) / (arcCount + 1);
+        const isApex = arcCount === 1 || rng() < 0.5;
         state.stars.push(
           makeStar(
             generatedUntilX + gap * frac,
-            apexY + Math.abs(frac - 0.5) * 38,
+            apexY + (arcCount === 1 ? 0 : Math.abs(frac - 0.5) * 28),
             isApex ? 'blue' : 'red'
           )
         );
       }
     }
 
-    // Easy ground-run Red stars on wider platforms
-    if (platW >= 260 && rng() < 0.55) {
-      const count = rng() < 0.5 ? 2 : 3;
+    // Elevated platform Red stars requiring a jump (no passive walk-through pickups)
+    if (platW >= 260 && rng() < 0.4) {
+      const count = rng() < 0.45 ? 2 : 1;
       for (let i = 0; i < count; i++) {
-        state.stars.push(makeStar(platX + 70 + i * 52, platY - 46, 'red'));
+        const starY = platY - (112 + rng() * 26);
+        state.stars.push(makeStar(platX + 82 + i * 68, starY, 'red'));
       }
     }
 
-    // Friendly Springs placed ahead of high-altitude Green (5x) & jumping Rainbow (10x) stars!
-    if (rng() < (easyOpening ? 0.52 : 0.62)) {
+    // Friendly Springs placed ahead of high-altitude Green (5x) & rare jumping Rainbow (10x) stars!
+    if (rng() < (easyOpening ? 0.48 : 0.58)) {
       const springX = Math.round(platX + platW * (0.35 + rng() * 0.35));
       const springY = platY - 24;
       state.springs.push({
@@ -248,20 +253,26 @@ export function createSimulation({
         bounceAnim: 0,
       });
 
-      const highX = springX + 95;
-      const highY = clamp(platY - (185 + rng() * 45), 110, 265);
-      // Spawn a rare jumping Rainbow star (~25% of spring launches, or every 5th chunk)
-      const isRainbow = chunkIndex >= 4 && (rng() < 0.28 || chunkIndex % 6 === 0);
+      const highX = springX + 115 + rng() * 50;
+      const highY = clamp(platY - (220 + rng() * 45), 86, 225);
+      const isRainbow = chunkIndex >= 4 && (rng() < 0.16 || chunkIndex % 9 === 0);
       if (isRainbow) {
-        state.stars.push(makeStar(highX + 20, highY, 'rainbow'));
+        state.stars.push(makeStar(highX + 15, clamp(platY - 235, 92, 220), 'rainbow'));
       } else {
         state.stars.push(makeStar(highX, highY, 'green'));
-        state.stars.push(makeStar(highX + 58, clamp(highY - 12, 100, 260), 'green'));
+        if (rng() < 0.55) {
+          state.stars.push(makeStar(highX + 62, clamp(highY - 14, 82, 215), 'green'));
+        }
       }
-    } else if (chunkIndex >= 5 && rng() < 0.2) {
-      // Occasional high tricky Rainbow Star reachable via double/triple hop or glide
+    } else if (chunkIndex >= 6 && rng() < 0.08) {
+      // Rare standalone jumping Rainbow Star high above a platform
       state.stars.push(
-        makeStar(platX + platW * 0.55, clamp(platY - 165, 115, 290), 'rainbow')
+        makeStar(platX + platW * 0.55, clamp(platY - 235, 92, 220), 'rainbow')
+      );
+    } else if (chunkIndex >= 4 && rng() < 0.2) {
+      // Occasional standalone high Green Star reachable via double/triple hop or glide
+      state.stars.push(
+        makeStar(platX + platW * 0.5, clamp(platY - 188, 95, 270), 'green')
       );
     }
 
@@ -276,8 +287,8 @@ export function createSimulation({
         width: pooW,
         y: platY,
       });
-      // Reward hopping over Poo with a Blue Star right above it
-      state.stars.push(makeStar(px + pooW * 0.5, platY - 94, 'blue'));
+      // Reward hopping high over Poo with a Blue Star
+      state.stars.push(makeStar(px + pooW * 0.5, platY - 126, 'blue'));
     }
 
     generatedUntilX = platX + platW;
@@ -343,6 +354,7 @@ export function createSimulation({
       ...s,
     }));
     state.stars = (initialWorld.stars || []).map((st) => ({
+      baseX: st.baseX ?? st.x,
       baseY: st.baseY ?? st.y,
       phase: st.phase ?? 0,
       collected: Boolean(st.collected),
@@ -446,7 +458,8 @@ export function createSimulation({
         const resist = ch.trait.pooResistance ?? 1.0;
         ch.screenX -= SLIP_DRIFT_SPEED * resist * dt;
       } else if (ch.screenX < ch.anchorX) {
-        const recRate = ch.grounded ? RECOVER_GROUND_SPEED : RECOVER_AIR_SPEED;
+        const baseRec = ch.grounded ? RECOVER_GROUND_SPEED : RECOVER_AIR_SPEED;
+        const recRate = baseRec * (ch.trait.recoveryMultiplier ?? 1.0);
         ch.screenX = Math.min(ch.anchorX, ch.screenX + recRate * dt);
       }
 
@@ -571,7 +584,7 @@ export function createSimulation({
         const hitHalfW = ch.hitboxW * 0.5 + sp.radius * 0.95;
         const hitHalfH = ch.hitboxH * 0.5 + sp.radius * 0.95;
         if (Math.abs(dx) <= hitHalfW && Math.abs(dy) <= hitHalfH) {
-          ch.vy = SPRING_BOUNCE_VY;
+          ch.vy = SPRING_BOUNCE_VY * (ch.trait.springMultiplier ?? 1.0);
           ch.grounded = false;
           ch.airHopsUsed = 0;
           ch.gliding = false;
@@ -599,7 +612,10 @@ export function createSimulation({
       if (st.collected) continue;
 
       if (st.tier === 'rainbow') {
-        const hopOffset = Math.abs(Math.sin(state.elapsed * RAINBOW_HOP_FREQ + (st.phase || 0))) * RAINBOW_HOP_AMP;
+        const phase = st.phase || 0;
+        const hopOffset = Math.abs(Math.sin(state.elapsed * RAINBOW_HOP_FREQ + phase)) * RAINBOW_HOP_AMP;
+        const swayOffset = Math.sin(state.elapsed * RAINBOW_SWAY_FREQ + phase) * RAINBOW_SWAY_AMP;
+        st.x = (st.baseX ?? st.x) + swayOffset;
         st.y = clamp((st.baseY ?? st.y) - hopOffset, 70, 440);
       }
 
@@ -613,7 +629,10 @@ export function createSimulation({
         const my = (dy / dist) * pull;
         st.x += mx;
         st.y += my;
-        if (st.tier === 'rainbow') st.baseY = (st.baseY ?? st.y) + my;
+        if (st.tier === 'rainbow') {
+          st.baseX = (st.baseX ?? st.x) + mx;
+          st.baseY = (st.baseY ?? st.y) + my;
+        }
       }
 
       const ndx = worldX - st.x;
@@ -621,18 +640,19 @@ export function createSimulation({
       if (Math.hypot(ndx, ndy) <= STAR_COLLECT_RADIUS + ch.hitboxW * 0.45) {
         st.collected = true;
         const tierDef = manifest.starTiers[st.tier];
-        state.bonusScore += tierDef.points;
+        const awardedPoints = Math.round((tierDef.points * (ch.trait.starScoreMultiplier ?? 1.0)) / 5) * 5;
+        state.bonusScore += awardedPoints;
         state.score = state.traversalScore + state.bonusScore;
 
         if (st.tier === 'rainbow') {
           state.boostRing = 0;
-          state.dashTimer = BOOST_DURATION;
+          state.dashTimer = dashDuration;
           state.dashLandingInjected = false;
           ch.slipTimer = 0;
           events.push({
             type: 'star-collect',
             tier: st.tier,
-            points: tierDef.points,
+            points: awardedPoints,
             ring: state.maxBoostSegments,
             maxRing: state.maxBoostSegments,
             color: tierDef.hex,
@@ -652,7 +672,7 @@ export function createSimulation({
           events.push({
             type: 'star-collect',
             tier: st.tier,
-            points: tierDef.points,
+            points: awardedPoints,
             ring: state.boostRing,
             maxRing: state.maxBoostSegments,
             color: tierDef.hex,
@@ -662,7 +682,7 @@ export function createSimulation({
           });
           if (state.boostRing >= state.maxBoostSegments) {
             state.boostRing = 0;
-            state.dashTimer = BOOST_DURATION;
+            state.dashTimer = dashDuration;
             state.dashLandingInjected = false;
             ch.slipTimer = 0;
             events.push({
@@ -677,7 +697,7 @@ export function createSimulation({
           events.push({
             type: 'star-collect',
             tier: st.tier,
-            points: tierDef.points,
+            points: awardedPoints,
             ring: state.maxBoostSegments,
             maxRing: state.maxBoostSegments,
             color: tierDef.hex,

@@ -94,6 +94,16 @@ export function validateManifest(data) {
         throw new Error(`Invalid trait field "boostSegments" on "${ch.id}": expected integer >= 1`);
       }
     }
+    for (const optKey of [
+      'springMultiplier',
+      'boostDurationMultiplier',
+      'starScoreMultiplier',
+      'recoveryMultiplier',
+    ]) {
+      if (trait[optKey] !== undefined) {
+        assertPositiveFinite(trait[optKey], optKey);
+      }
+    }
   }
 
   return data;
