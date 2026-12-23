@@ -87,8 +87,8 @@
         <canvas id="game-canvas" class="block w-full h-full"></canvas>
 
         <!-- Start / Character Picker Overlay -->
-        <div id="start-overlay" class="picker-scroll absolute inset-0 z-20 flex items-center justify-center p-3 sm:p-5 bg-[#fdf8ec]/75 backdrop-blur-[2px] overflow-y-auto">
-            <div class="paper-card rounded-3xl w-full max-w-2xl p-4 sm:p-5 my-auto">
+        <div id="start-overlay" class="picker-scroll absolute inset-0 z-20 flex items-start sm:items-center justify-center p-3 sm:p-5 bg-[#fdf8ec]/75 backdrop-blur-[2px] overflow-y-auto">
+            <div class="paper-card rounded-3xl w-full max-w-3xl p-4 sm:p-5 my-auto">
                 <div class="text-center mb-2.5">
                     <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-orange-100 text-orange-700 text-xs font-extrabold uppercase tracking-wider border border-orange-300">
                         <i class="fa-solid fa-pencil"></i> Art by Violet · 12 Characters
@@ -96,8 +96,8 @@
                     <h1 class="sketch-title text-2xl sm:text-3xl font-bold mt-1 text-[#3a2218]">Sketch-Hop Runner</h1>
                 </div>
 
-                <!-- 12-Character Scrollable Picker Grid -->
-                <div id="character-picker" class="picker-scroll grid grid-cols-3 sm:grid-cols-4 gap-2 max-h-[38vh] sm:max-h-[42vh] overflow-y-auto p-1 mb-2.5"></div>
+                <!-- 12-Character Expanded Picker Grid -->
+                <div id="character-picker" class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-2 mb-2.5"></div>
 
                 <!-- Selected Character Trait Banner -->
                 <div id="selected-trait-banner" class="text-center rounded-xl bg-amber-50 border-2 border-[#3a2218]/15 px-3 py-2 mb-2.5">
